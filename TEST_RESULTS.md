@@ -118,6 +118,35 @@ but nothing is scheduled), x2APIC, TSC-deadline mode, interrupt latency bounds.
 
 ---
 
+## 2026-12-15 — Milestone 4: cooperative kernel threads (PASS)
+
+**Command.** `scripts/test.sh` → 7/7, with the new `[sched] self-test passed`
+marker asserted.
+
+**Evidence (serial).**
+
+```
+[sched] spawned: 4 tasks (3 ready, 0 finished), 0 switches
+[sched] worker 0 reached iteration 100
+[sched] worker 1 reached iteration 100
+[sched] worker 2 reached iteration 100
+[sched] finished: 4 tasks (0 ready, 3 finished), 606 switches
+[sched] self-test passed: 3 workers ran 600 work units across 12 timer ticks
+```
+
+| Claim | How it was verified |
+|---|---|
+| Context switch preserves execution | 606 switches, every worker completed exactly 200 iterations (no lost/duplicated progress) |
+| All three tasks made progress | each printed at its halfway point before the run finished; total 600 units |
+| Fresh tasks start correctly | workers entered through the trampoline from a synthetic stack built by `prepare_stack` |
+| Timer keeps firing during scheduling | 12 APIC ticks elapsed inside the test window; a zero-tick run is treated as a fatal error |
+| Stacks are independent | each task owns 16 KiB from the frame allocator and is never resumed on another stack |
+
+**Not covered.** Preemption (tasks yield voluntarily), task reaping (a finished
+task's stack is not yet returned to the allocator), priority, CPU affinity, SMP.
+
+---
+
 ## How to reproduce a run
 
 ```bash

@@ -238,3 +238,27 @@ measured frequency is logged every boot.
 observing 100 ticks over ~1 s. On hardware with a PIT-deficient (legacy-free)
 firmware, calibration must move to the HPET or TSC — recorded in
 `KNOWN_ISSUES.md` and `NEXT_ACTIONS.md`.
+
+---
+
+## ADR-0013 — Cooperative scheduling first, preemption second
+
+**Status:** accepted
+
+**Context.** Preemptive scheduling on x86-64 requires either a separate interrupt
+stack for the scheduler or in-place rewriting of the interrupted task's frame.
+Both change the interrupt return path that milestone 3 just stabilised. Doing
+them in the same step as "does a context switch work at all?" would make any
+failure ambiguous.
+
+**Decision.** Land cooperative threads first: a single `switch` that saves the
+six callee-saved registers and swaps stacks, a trampoline so new tasks start
+through the same `ret`, and `yield_now()` as the only switch point. The timer
+keeps running and is verified to keep firing during the test (12 ticks).
+
+**Consequences.** Task code must not block forever without yielding — acceptable
+for kernel self-tests and the boot path, not for a desktop. The next milestone
+adds a preemption point in the timer handler (rewrite the frame's `rip`/`rsp`
+from the scheduler's saved contexts) and reaps finished task stacks. Because the
+switch path is already proven, a preemption bug can be attributed to the frame
+rewrite alone.

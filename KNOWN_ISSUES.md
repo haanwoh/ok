@@ -13,7 +13,9 @@ or tooling.
 | 4 | S3 | Heap lock relies on a single static to hold saved `RFLAGS` | Sound only on one CPU with interrupts off across the section (true today) | Replace with per-CPU state when SMP lands |
 | 5 | S2 | Boot image is a directory tree (`build/esp`), not a writable FAT image | Cannot yet produce USB media outside QEMU's `fat:` driver | `scripts/make-image.sh` (own FAT32 writer) |
 | 6 | S2 | Secure Boot is not supported (image unsigned, no shim) | Requires disabling Secure Boot on the target, which is a user decision | Documented in `SECURITY_NOTES.md`; signing shim is future work |
-| 7 | S3 | `-smp 2` but only the BSP runs; AP bring-up absent | Second core idle | P7+ (SMP) |
+| 7 | S3 | `-smp 2` but only the BSP runs; AP bring-up absent | Second core idle | SMP milestone |
+| 7b | S2 | Scheduling is cooperative: the timer counts but does not preempt | A task that never yields stalls the system | Preemption (rewrite the saved frame), next milestone |
+| 7c | S3 | Finished task stacks are not yet returned to the allocator | 16 KiB leaked per finished task (bounded by `MAX_TASKS = 8`) | Reap on idle switch |
 | 8 | S3 | Panic path prints to COM1 only; no on-screen panic | A panic on a machine without serial is invisible | Add framebuffer panic console at P8 |
 | 9 | S3 | QEMU in this environment needs a glibc shim + rewritten ELF versions | Tooling-only friction | `scripts/setup-env.sh` handles it; disappears on a normal host |
 | 10 | S3 | `tools/elf2pe` has no unit tests yet | Regressions caught by structural audit only | Backlog: property tests |

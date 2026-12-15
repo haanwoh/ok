@@ -1,6 +1,6 @@
 # CURRENT_STATUS — AUM OS
 
-_Verified: 2026-12-15 (milestone 3), QEMU 11.0.2 + EDK2 OVMF (x86-64), headless harness._
+_Verified: 2026-12-15 (milestone 4), QEMU 11.0.2 + EDK2 OVMF (x86-64), headless harness._
 
 ## Bottom line
 
@@ -11,7 +11,14 @@ returning from the handler.
 
 `scripts/test.sh` result: **7 passed, 0 failed**.
 
-Milestone 3 adds the local APIC timer and runs the CPU with interrupts enabled:
+Milestone 4 adds cooperative kernel threads:
+
+```
+[sched] finished: 4 tasks (0 ready, 3 finished), 606 switches
+[sched] self-test passed: 3 workers ran 600 work units across 12 timer ticks
+```
+
+Milestone 3 added the local APIC timer and ran the CPU with interrupts enabled:
 
 ```
 [time] local APIC online: base 0xfee00000, version 0x50014, id 0, 62593800 ticks/s, 100 Hz
@@ -81,7 +88,7 @@ anti-aliased distance-field rasteriser inside the kernel.
 | Virtual memory / paging | 1 | loader tables only; kernel does not own CR3 yet |
 | Local APIC + timer | 6 | calibrated against the PIT, 100 Hz, self-tested |
 | Interrupt delivery (`sti`) | 6 | shared stub/dispatcher path, EOI, RFLAGS save/restore |
-| Scheduler | 0 | not started — the tick is counted but nothing is scheduled |
+| Scheduler (cooperative) | 5 | round-robin, per-task stacks, verified self-test; no preemption |
 | Drivers (PCI/NVMe/USB/input) | 0 | not started |
 | Filesystem | 0 | ESP is read only by firmware and loader |
 | Userspace/syscalls | 0 | not started |

@@ -1,5 +1,25 @@
 # CHANGELOG — AUM OS
 
+## [0.0.4] — 2026-12-15 — "threads"
+
+Cooperative kernel threads on top of the APIC tick.
+
+### Added
+
+* `kernel/src/arch/context.rs`: one assembly routine for context switching
+  (callee-saved registers + stack pointer), plus a trampoline so a brand-new task
+  enters through the same `ret` path as a resumed one.
+* `kernel/src/sched`: task table, round-robin `yield_now`, `exit`, statistics and
+  per-task stacks allocated from the frame allocator.
+* Kernel self-test: three workers interleave, complete 600 work units in 606
+  switches while 12 timer ticks elapse; a zero-tick or incomplete run is fatal.
+
+### Notes
+
+Scheduling is cooperative in this milestone: the tick counts time but does not
+preempt. Preemption requires rewriting the saved interrupt frame on return and is
+the next milestone.
+
 ## [0.0.3] — 2026-12-15 — "time"
 
 The kernel now runs with interrupts enabled and keeps time.

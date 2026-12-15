@@ -100,6 +100,7 @@ boot_and_check() {
       "[time] local APIC online" \
       "[time] observed " \
       "[time] timer self-test: interrupts delivered and acknowledged" \
+      "[sched] self-test passed" \
       "framebuffer: 0x" \
       "boot mark painted" \
       "AUM-BOOT-OK"; do

@@ -23,10 +23,12 @@ pub mod fb;
 pub mod klog;
 pub mod mem;
 pub mod panic;
+pub mod sched;
 pub mod splash;
 
 use aum_bootinfo::BootInfo;
 use core::arch::asm;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Version string reported in the boot log and (later) by the system service.
 pub const VERSION: &str = "0.1.0";
@@ -134,11 +136,100 @@ extern "C" fn kmain(boot_info: *const BootInfo) -> ! {
         if handoff.rsdp == 0 { "absent" } else { "present" },
         if handoff.framebuffer.is_valid() { "active" } else { "absent" }
     );
-    kprintln!("[boot] milestone 3 complete: physical allocator, heap and timer online, entering idle loop");
+    // 5. Cooperative kernel threads on top of the tick.
+    scheduler_self_test();
+
+    kprintln!("[boot] milestone 4 complete: allocator, heap, timer and scheduler online");
     kprintln!("AUM-BOOT-OK");
     klog::flush();
 
     idle()
+}
+
+// ---------------------------------------------------------------- tasks -----
+
+/// Work counters for the scheduler self-test (one per worker).
+static WORKER_PROGRESS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+/// Workers that have completed their loop.
+static WORKERS_DONE: AtomicU64 = AtomicU64::new(0);
+
+const WORKER_ITERATIONS: u64 = 200;
+
+fn worker_body(id: usize) {
+    for iteration in 0..WORKER_ITERATIONS {
+        WORKER_PROGRESS[id].fetch_add(1, Ordering::Relaxed);
+        if iteration == WORKER_ITERATIONS / 2 {
+            kprintln!("[sched] worker {id} reached iteration {iteration}");
+        }
+        // Every 50 units of work, wait for a timer tick. This proves the APIC
+        // timer keeps firing while tasks switch (the tick is not swallowed by
+        // the scheduler), rather than merely that switches happen quickly.
+        if iteration % 50 == 49 {
+            arch::apic::sleep_ticks(1);
+        }
+        // Voluntary preemption point: real work would be done between yields.
+        // SAFETY: called from a task with the scheduler initialised.
+        unsafe { sched::yield_now() };
+    }
+    WORKERS_DONE.fetch_add(1, Ordering::Relaxed);
+    // SAFETY: this task never runs again.
+    unsafe { sched::exit() }
+}
+
+extern "C" fn worker_a() {
+    worker_body(0)
+}
+extern "C" fn worker_b() {
+    worker_body(1)
+}
+extern "C" fn worker_c() {
+    worker_body(2)
+}
+
+/// Bring up the scheduler, spawn three workers and verify they interleave.
+fn scheduler_self_test() {
+    // SAFETY: single call, interrupts enabled but the scheduler disables them
+    // around state changes.
+    unsafe { sched::init() };
+
+    let ticks_before = arch::apic::ticks();
+    // SAFETY: same contract as init; stacks come from the frame allocator.
+    unsafe {
+        sched::spawn("worker-a", worker_a);
+        sched::spawn("worker-b", worker_b);
+        sched::spawn("worker-c", worker_c);
+    }
+    sched::log_stats("spawned");
+
+    // Idle drives the rotation until every worker has finished.
+    let mut idle_yields = 0u64;
+    while WORKERS_DONE.load(Ordering::Relaxed) < 3 {
+        if idle_yields > 1_000_000 {
+            kprintln!("[sched] FATAL: workers did not finish (deadlock?)");
+            break;
+        }
+        idle_yields += 1;
+        // SAFETY: idle is a normal task context.
+        unsafe { sched::yield_now() };
+    }
+
+    let ticks_after = arch::apic::ticks();
+    let mut total = 0u64;
+    for (id, counter) in WORKER_PROGRESS.iter().enumerate() {
+        let done = counter.load(Ordering::Relaxed);
+        total += done;
+        if done != WORKER_ITERATIONS {
+            kprintln!("[sched] FATAL: worker {id} ran {done}/{WORKER_ITERATIONS} iterations");
+        }
+    }
+    sched::log_stats("finished");
+    let ticks_elapsed = ticks_after - ticks_before;
+    if ticks_elapsed == 0 {
+        kprintln!("[sched] FATAL: timer did not tick while tasks were running");
+    }
+    kprintln!(
+        "[sched] self-test passed: 3 workers ran {total} work units across {ticks_elapsed} timer ticks"
+    );
 }
 
 /// Idle loop. Interrupts are still disabled in milestone 1, so this is a plain

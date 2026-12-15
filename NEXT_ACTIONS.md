@@ -35,11 +35,14 @@ is interrupt-safe.
 Follow-ups (not done): parse the MADT for the real APIC base/IOAPIC instead of
 assuming `0xFEE0_0000`; enable the IOAPIC; x2APIC/TSC-deadline where available.
 
-## 4. P7 — scheduler
+## 4. P7 — scheduler — **cooperative done 2026-12-15, preemption next**
 
-* Kernel threads with context switch in assembly, round-robin, idle thread.
-* **Finish criterion:** two kernel threads alternate, each printing its id, and
-  the tick counter keeps advancing (no starvation).
+Verified: 3 workers, 606 switches, 600 work units, 12 ticks elapsed during the
+run, per-task 16 KiB stacks from the frame allocator.
+
+Remaining for preemption: rewrite `rip`/`rsp`/`cs`/`ss` in the timer's saved frame
+to resume the next task, reap finished stacks, and add a blocking primitive
+(`sleep(ticks)`) so tasks need not spin.
 
 ## 5. Boot media builder
 

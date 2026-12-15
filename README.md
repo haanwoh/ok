@@ -30,9 +30,11 @@ UEFI firmware (existing, untouched)
 | GDT/TSS, IDT, exception entry with IST stacks | working | 6 |
 | Framebuffer + anti-aliased boot mark | working | 6 |
 | Physical frame allocator (bitmap) | working, self-tested | 6 |
+| APIC timer + interrupts | working, self-tested | 6 |
+| Cooperative kernel threads | working, self-tested | 5 |
 | Kernel heap (`Box`/`Vec`/`String`) | working, self-tested | 6 |
 | Virtual memory / direct map | not started | 1 (designed) |
-| Timer, APIC, scheduler, syscalls, FS, networking, desktop | not started | 0–1 |
+| Preemption, syscalls, FS, drivers, networking, desktop | not started | 0–1 |
 
 Verification is honest: everything above is checked by `scripts/test.sh`, which
 boots the real UEFI image in QEMU with EDK2 firmware and asserts serial markers

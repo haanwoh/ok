@@ -1,6 +1,6 @@
 # PROJECT_STATE — AUM OS
 
-_Last updated: 2026-12-15 (milestone 3: allocator, heap and APIC timer verified in QEMU)_
+_Last updated: 2026-12-15 (milestone 4: allocator, heap, APIC timer and cooperative scheduler verified in QEMU)_
 
 ## Objective
 
@@ -77,7 +77,7 @@ Design constraints that shape everything:
 | P4 | Repeatable QEMU boot | **done** — headless harness, PASS/FAIL, screenshot |
 | P5 | Memory management | **partial** — frame allocator + heap done; paging/direct map pending |
 | P6 | Interrupts/timer/APIC | **partial** — exceptions, 8259 mask, xAPIC timer; no IOAPIC/MADT yet |
-| P7 | Scheduler/threads | not started |
+| P7 | Scheduler/threads | **partial** — cooperative round-robin, per-task stacks; no preemption yet |
 | P8 | PCI + framebuffer drivers | not started (boot framebuffer only) |
 | P9 | Input (PS/2 + USB keyboard) | not started |
 | P10 | Filesystem (AUMFS) + NVMe | not started |
