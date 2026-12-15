@@ -1,6 +1,6 @@
 # CURRENT_STATUS — AUM OS
 
-_Verified: 2026-12-15, QEMU 11.0.2 + EDK2 OVMF (x86-64), headless harness._
+_Verified: 2026-12-15 (milestone 2), QEMU 11.0.2 + EDK2 OVMF (x86-64), headless harness._
 
 ## Bottom line
 
@@ -9,7 +9,22 @@ boot mark, with a clean `AUM-BOOT-OK` and no exceptions on the happy path. The
 kernel also proves its exception path works by deliberately executing `int3` and
 returning from the handler.
 
-`scripts/test.sh` result: **6 passed, 0 failed**.
+`scripts/test.sh` result: **7 passed, 0 failed**.
+
+Milestone 2 adds physical memory management and a kernel heap, both self-tested
+during boot:
+
+```
+[mem] pmm: 1048576 frames tracked (4096 MiB), 247122 free (965 MiB) from 12 usable regions
+[mem] pmm self-test passed: 1024 frames alloc/free, no aliasing
+[mem] heap: 4096 KiB of identity-mapped frames at 0x1a7000 (1024 frames)
+[mem] heap self-test passed: Box/Vec/String allocate and free cleanly
+```
+
+The frame allocator is driven by the firmware memory map only: every frame starts
+reserved, exactly the `Usable` regions are released, and the kernel image,
+`BootInfo` and framebuffer are re-reserved explicitly. `aum_mem` (allocator +
+heap) is host-tested with 23 unit tests (`cargo test -p aum-mem --lib`).
 
 ## Evidence (this run)
 
@@ -53,7 +68,9 @@ anti-aliased distance-field rasteriser inside the kernel.
 | Kernel arch layer (GDT/TSS/IDT) | 6 | IST stacks, 32 exception stubs, `int3` round-trip |
 | Panic/exception reporting | 6 | register dump + halt; no stack unwinding |
 | Framebuffer/graphics | 3 | boot mark only; no font, no compositor |
-| Memory management | 1 | designed, not implemented |
+| Physical frame allocator | 6 | firmware-map driven, self-tested in boot, 13 host unit tests |
+| Kernel heap | 6 | first-fit + coalescing, `#[global_allocator]`, Box/Vec/String proven in boot |
+| Virtual memory / paging | 1 | loader tables only; kernel does not own CR3 yet |
 | Timer/APIC/scheduler | 0 | not started |
 | Drivers (PCI/NVMe/USB/input) | 0 | not started |
 | Filesystem | 0 | ESP is read only by firmware and loader |
@@ -70,3 +87,5 @@ anti-aliased distance-field rasteriser inside the kernel.
   this maps to the USB stick; no NVRAM boot entry is created (that requires
   explicit user approval — see `SECURITY_NOTES.md`).
 * Interrupts are disabled outside the `int3` self-test; there is no timer yet.
+  The heap lock therefore does not need to save `RFLAGS` — that becomes mandatory
+  the moment interrupts are enabled.

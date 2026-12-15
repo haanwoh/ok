@@ -4,6 +4,7 @@
 # Levels run in order (stop on first failure unless --keep-going):
 #   1. build            kernel + loader + PE conversion
 #   2. artifacts        manifest, ELF/PE structural checks
+#   2b. unit tests      host-side tests for the memory library
 #   3. boot             QEMU + OVMF boot with serial marker assertions
 #   4. screenshot       framebuffer capture (proves the GOP path works)
 #
@@ -73,6 +74,12 @@ run_test "artifact/manifest" test_manifest
 run_test "artifact/kernel-elf" test_kernel_elf
 run_test "artifact/pe-headers" test_pe_headers
 
+# 2b. host unit tests for the memory library (pure logic, no hardware)
+test_unit_mem() {
+  ( cd "$ROOT" && cargo test --quiet -p aum-mem --lib 2>&1 | grep -q "test result: ok" )
+}
+run_test "unit/mem-allocator" test_unit_mem
+
 # 3. boot + 4. serial markers
 boot_and_check() {
   "$ROOT/scripts/run-qemu.sh" --timeout 25 --screenshot >/dev/null 2>&1 || return 1
@@ -87,14 +94,17 @@ boot_and_check() {
       "GDT + TSS installed" \
       "IDT installed for vectors 0-31" \
       "memory map:" \
+      "[mem] pmm self-test passed" \
+      "[mem] heap:" \
+      "[mem] heap self-test passed" \
       "framebuffer: 0x" \
       "boot mark painted" \
       "AUM-BOOT-OK"; do
-    grep -aq "$marker" "$log" || { echo "missing marker: $marker"; return 1; }
+    grep -aFq "$marker" "$log" || { echo "missing marker: $marker"; return 1; }
   done
   # Regressions that must never appear.
   for marker in "FATAL" "kernel panic" "PANIC"; do
-    if grep -aq "$marker" "$log"; then echo "unexpected: $marker"; return 1; fi
+    if grep -aFq "$marker" "$log"; then echo "unexpected: $marker"; return 1; fi
   done
   return 0
 }

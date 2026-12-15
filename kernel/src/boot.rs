@@ -8,12 +8,24 @@ use crate::{kprintln, fb};
 use aum_bootinfo::{BootInfo, FramebufferInfo, MemoryRegion, RegionKind};
 
 /// Outcome of the handoff validation.
+///
+/// The memory-map slice is borrowed from `BootInfo` for the lifetime of the
+/// system: the loader places both in reserved memory that no allocator will ever
+/// hand out (see `kernel/src/mem/mod.rs`).
 pub struct Handoff {
     pub framebuffer: FramebufferInfo,
     pub usable_bytes: u64,
     pub largest_usable: u64,
     pub region_count: u64,
     pub rsdp: u64,
+    /// Validated memory map, ready for the frame allocator.
+    pub regions: &'static [MemoryRegion],
+    /// Physical range of the kernel image (must never be allocated).
+    pub kernel_phys: u64,
+    pub kernel_size: u64,
+    /// Location and size of the `BootInfo` block itself.
+    pub bootinfo_addr: u64,
+    pub bootinfo_size: u64,
 }
 
 fn fatal(message: &str) -> ! {
@@ -119,6 +131,13 @@ pub unsafe fn validate(raw: *const BootInfo) -> Handoff {
         largest_usable,
         region_count: regions.len() as u64,
         rsdp: info.rsdp,
+        // SAFETY: the loader promises the region array outlives the kernel's
+        // boot phase; it lives in reserved memory that is never freed.
+        regions: unsafe { core::slice::from_raw_parts(regions.as_ptr(), regions.len()) },
+        kernel_phys: info.kernel_phys_base,
+        kernel_size: info.kernel_size,
+        bootinfo_addr: raw as u64,
+        bootinfo_size: info.size as u64,
     }
 }
 

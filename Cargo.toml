@@ -4,6 +4,7 @@ members = [
     "boot/bootinfo",
     "boot/uefi-loader",
     "kernel",
+    "libraries/mem",
     "libraries/support",
     "tools/elf2pe",
 ]

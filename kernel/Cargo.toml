@@ -12,3 +12,4 @@ crate-type = ["staticlib"]
 
 [dependencies]
 aum-bootinfo = { path = "../boot/bootinfo" }
+aum-mem = { path = "../libraries/mem" }

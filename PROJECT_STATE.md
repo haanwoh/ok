@@ -1,6 +1,6 @@
 # PROJECT_STATE — AUM OS
 
-_Last updated: 2026-12-15 (milestone 1 verified in QEMU)_
+_Last updated: 2026-12-15 (milestone 2: physical allocator + heap verified in QEMU)_
 
 ## Objective
 
@@ -75,7 +75,7 @@ Design constraints that shape everything:
 | P2 | UEFI bootloader | **done (QEMU)** — memory map, GOP, ELF load, paging, ExitBootServices |
 | P3 | Minimal kernel | **done (QEMU)** — serial, FPU/SSE, GDT/TSS, IDT+IST, exceptions, BootInfo |
 | P4 | Repeatable QEMU boot | **done** — headless harness, PASS/FAIL, screenshot |
-| P5 | Memory management | not started |
+| P5 | Memory management | **partial** — frame allocator + heap done; paging/direct map pending |
 | P6 | Interrupts/timer/APIC | not started (IDT only) |
 | P7 | Scheduler/threads | not started |
 | P8 | PCI + framebuffer drivers | not started (boot framebuffer only) |
@@ -98,7 +98,12 @@ Verified by `scripts/test.sh` (6/6 passing) against QEMU 11.0.2 + EDK2:
    builds identity (0–8 GiB) + higher-half kernel page tables, converts
    `BOOT_INFO`, calls `ExitBootServices`, and jumps to the kernel entry with the
    `BootInfo` pointer in `RCX`.
-3. Kernel writes to COM1, sets up FPU/SSE (CR0.EM/MP, CR4.OSFXSR), builds a GDT
+3. Kernel brings up physical memory: frees the firmware's usable regions into a
+   two-bitmap frame allocator (1,048,576 frames tracked, 965 MiB free), runs a
+   1024-frame alloc/free self-test that checks reservations and double-free, then
+   creates a 4 MiB kernel heap and proves `Box`/`Vec`/`String` round-trip with no
+   leak.
+4. Kernel writes to COM1, sets up FPU/SSE (CR0.EM/MP, CR4.OSFXSR), builds a GDT
    with ring-0 code/data + TSS (IST1), loads it, installs an IDT with 32
    exception stubs, detects vendor/features via CPUID, runs an `int3`
    self-test that round-trips through `iretq`, prints the memory map, paints an

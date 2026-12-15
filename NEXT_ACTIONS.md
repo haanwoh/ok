@@ -3,7 +3,9 @@
 Ordered, small, verifiable steps. Each entry states the finish criterion so
 "done" cannot be faked.
 
-## 1. P5a — physical memory manager (next)
+## 1. P5a — physical memory manager — **done 2026-12-15**
+
+Verified: `[mem] pmm: … 965 MiB free`, 1024-frame self-test, 13 host unit tests.
 
 * Consume `BootInfo.memory_map` in the kernel; classify `Usable` vs everything
   else; never hand out firmware/kernel/IST/stack/framebuffer ranges.
@@ -12,7 +14,11 @@ Ordered, small, verifiable steps. Each entry states the finish criterion so
   from the real map, and a kernel self-test allocates/frees 1024 frames,
   verifying no overlap with reserved ranges and that double-free is caught.
 
-## 2. P5b — direct map + kernel heap
+## 2. P5b — direct map + kernel heap — **heap done, direct map pending**
+
+Heap verified (`Box`/`Vec`/`String` in kernel, self-test, 10 host unit tests).
+Still open: kernel-owned CR3 and the full physical direct map.
+
 
 * Map all physical memory at `HHDM_BASE` in the kernel's own page tables (the
   loader currently provides a 8 GiB identity map plus a 16 MiB kernel window).
@@ -20,7 +26,7 @@ Ordered, small, verifiable steps. Each entry states the finish criterion so
 * **Finish criterion:** `Vec`/`Box`/`String` work in the kernel, a 10 MiB
   allocation succeeds, and a `no_std` unit test verifies coalescing.
 
-## 3. P6 — APIC, timer, and interrupts enabled
+## 3. P6 — APIC, timer, and interrupts enabled — **next**
 
 * Mask the 8259 PIC, initialise the local APIC via the MADT/MADT2 entry
   (parse RSDP → XSDT/RSDT → MADT; the loader already passes the RSDP).

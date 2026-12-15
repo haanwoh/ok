@@ -15,10 +15,13 @@
 #![no_std]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+extern crate alloc;
+
 pub mod arch;
 pub mod boot;
 pub mod fb;
 pub mod klog;
+pub mod mem;
 pub mod panic;
 pub mod splash;
 
@@ -82,6 +85,11 @@ extern "C" fn kmain(boot_info: *const BootInfo) -> ! {
     // SAFETY: pointer comes from the loader and must remain valid.
     let handoff = unsafe { boot::validate(boot_info) };
 
+    // 4b. Physical memory: free the firmware's usable regions, then prove the
+    //     allocator respects every reservation before anything else uses it.
+    // SAFETY: single call, interrupts disabled, no prior allocation.
+    let mem_summary = unsafe { mem::bring_up(&handoff) };
+
     // 5. First pixels.
     if handoff.framebuffer.is_valid() {
         // SAFETY: the loader mapped the scanout buffer read/write for us.
@@ -92,13 +100,18 @@ extern "C" fn kmain(boot_info: *const BootInfo) -> ! {
     }
 
     kprintln!(
+        "[boot] heap: {} MiB free for allocation ({} frames)",
+        mem_summary.stats.free_bytes / (1024 * 1024),
+        mem_summary.stats.free_pages
+    );
+    kprintln!(
         "[boot] ready: {} MiB usable RAM in {} regions, RSDP {}, framebuffer {}",
         handoff.usable_bytes / (1024 * 1024),
         handoff.region_count,
         if handoff.rsdp == 0 { "absent" } else { "present" },
         if handoff.framebuffer.is_valid() { "active" } else { "absent" }
     );
-    kprintln!("[boot] milestone 1 complete: entering idle loop (no interrupts yet)");
+    kprintln!("[boot] milestone 2 complete: physical allocator + kernel heap online, entering idle loop");
     kprintln!("AUM-BOOT-OK");
     klog::flush();
 

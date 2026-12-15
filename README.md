@@ -29,7 +29,9 @@ UEFI firmware (existing, untouched)
 | Kernel entry, serial console, BootInfo validation | working | 6 |
 | GDT/TSS, IDT, exception entry with IST stacks | working | 6 |
 | Framebuffer + anti-aliased boot mark | working | 6 |
-| Physical/virtual memory manager | not started | 1 (designed) |
+| Physical frame allocator (bitmap) | working, self-tested | 6 |
+| Kernel heap (`Box`/`Vec`/`String`) | working, self-tested | 6 |
+| Virtual memory / direct map | not started | 1 (designed) |
 | Timer, APIC, scheduler, syscalls, FS, networking, desktop | not started | 0–1 |
 
 Verification is honest: everything above is checked by `scripts/test.sh`, which
@@ -43,7 +45,7 @@ yet** — see `HARDWARE_COMPATIBILITY.md`.
 scripts/setup-env.sh     # Rust toolchain + QEMU/EDK2 + glibc shim (once)
 scripts/build.sh         # build/kernel ELF + BOOTX64.EFI + ESP tree
 scripts/run-qemu.sh      # boot in QEMU, capture serial log (+ --screenshot)
-scripts/test.sh          # full regression suite
+scripts/test.sh          # full regression suite (build + unit + boot + gfx)
 ```
 
 `scripts/setup-env.sh` exists because the reference environment has restricted

@@ -10,7 +10,7 @@ or tooling.
 | 1 | S1 | No physical Dell 5501 available; sandbox is a KVM guest without DMI/EFI variables | Real-hardware behaviour unverified: Dell GOP modes, Secure Boot, MX150 power, NVMe, keyboard | P0 remainder; requires the user at the machine (`NEXT_ACTIONS.md` §6) |
 | 2 | S2 | Interrupts are disabled after boot; no timer/APIC yet | Kernel cannot preempt or sleep; idle loop is a `hlt` spin | P6 (APIC + LVT timer) |
 | 3 | S2 | Loader page tables are a fixed 8 GiB identity map + 16 MiB kernel window | No direct map above 8 GiB (machine may have more RAM); kernel cannot create mappings | P5b: kernel builds its own CR3 with a full direct map |
-| 4 | S2 | No memory allocator | No dynamic data structures in the kernel | P5a/P5b |
+| 4 | S2 | Heap lock does not save/restore `RFLAGS` | Safe only while interrupts are disabled (they are, until P6) | Must be fixed in the same commit that enables interrupts |
 | 5 | S2 | Boot image is a directory tree (`build/esp`), not a writable FAT image | Cannot yet produce USB media outside QEMU's `fat:` driver | `scripts/make-image.sh` (own FAT32 writer) |
 | 6 | S2 | Secure Boot is not supported (image unsigned, no shim) | Requires disabling Secure Boot on the target, which is a user decision | Documented in `SECURITY_NOTES.md`; signing shim is future work |
 | 7 | S3 | `-smp 2` but only the BSP runs; AP bring-up absent | Second core idle | P7+ (SMP) |
@@ -27,3 +27,6 @@ or tooling.
 | 13 | GDT descriptors had no limit → `#GP` after `lgdt` | Emit limit, limit-high nibble, access and flags correctly |
 | 14 | `isr_common` reloaded `rsp` with the IST top, overwriting the hardware frame → bogus vector, `#GP` after `iretq` | Remove the reload; align instead (ADR-0005) |
 | 15 | Splash mark 16× too small | Distance field units (1/256 px) mistaken for 1/16 px |
+| 16 | `free()` could release firmware-reserved frames | Two-bitmap design (`used` + `owned`) |
+| 17 | Partial frames at region edges became allocatable | Inward rounding when releasing, outward when reserving |
+| 18 | Heap payload misaligned at 64 B | Operator precedence bug, now covered by an alignment test |

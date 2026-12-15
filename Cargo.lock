@@ -11,6 +11,7 @@ name = "aum-kernel"
 version = "0.1.0"
 dependencies = [
  "aum-bootinfo",
+ "aum-mem",
 ]
 
 [[package]]
@@ -19,6 +20,10 @@ version = "0.1.0"
 dependencies = [
  "aum-bootinfo",
 ]
+
+[[package]]
+name = "aum-mem"
+version = "0.1.0"
 
 [[package]]
 name = "aum-support"

@@ -1,5 +1,30 @@
 # CHANGELOG — AUM OS
 
+## [0.0.2] — 2026-12-15 — "memory"
+
+Physical memory management and a working kernel heap.
+
+### Added
+
+* `libraries/mem` (`aum-mem`): bitmap frame allocator with `used` + `owned`
+  bitmaps, first-fit allocation, contiguous runs, double-free detection, and a
+  first-fit heap with address-ordered coalescing. 23 host unit tests.
+* `kernel/src/mem`: boot-time translation of the firmware map into allocator
+  calls (default-reserve, then release exactly `Usable` regions), explicit
+  reservations for kernel image / `BootInfo` / framebuffer, a 1024-frame
+  self-test, and `kheap` as the `#[global_allocator]`.
+* `Box`, `Vec` and `String` now work inside the kernel; the boot log proves it.
+* `_Unwind_Resume` / `_Unwind_Backtrace` stubs in `libraries/support` (the
+  prebuilt `alloc` archive references them even with `panic = "abort"`).
+* `scripts/test.sh` gains `unit/mem-allocator` and asserts the new serial
+  markers; marker matching switched to fixed-string grep (`[mem]` was being read
+  as a character class).
+
+### Changed
+
+* Boot milestone line now reports the allocator and heap as online.
+* Documentation updated: maturity table, decisions, known issues, next actions.
+
 ## [0.0.1] — 2026-12-15 — "first light"
 
 Boot chain verified end to end in QEMU + EDK2. First milestone where the kernel

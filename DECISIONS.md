@@ -156,3 +156,43 @@ nothing in the OS image depends on this bootstrap.
 
 **Consequences.** The bootstrap is a *development environment* concern only. It
 is documented, idempotent, and isolated outside the repository (`~/.local`).
+
+---
+
+## ADR-0009 — Two bitmaps for the frame allocator
+
+**Status:** accepted
+
+**Context.** A single "used" bitmap cannot tell a frame reserved by firmware from
+one the kernel handed out, so `free()` on a reserved address silently makes
+firmware memory allocatable. The first implementation had exactly this hole; the
+host tests caught it.
+
+**Decision.** Two bits per frame: `used` (unavailable) and `owned` (handed out by
+`alloc`, therefore legally freeable). `free()` requires `owned`; `mark_free` skips
+frames that are owned. Release rounds *inward* (only fully covered frames become
+available) while reservation rounds *outward* (never clip a reservation).
+
+**Consequences.** 256 KiB of static bitmaps for the first 4 GiB (acceptable; the
+heap replaces them once the direct map exists). Remaining hardware complexity:
+none — the logic is pure and host-tested.
+
+---
+
+## ADR-0010 — Heap over identity-mapped frames, with a spin lock
+
+**Status:** accepted, with a known interrupt-safety follow-up
+
+**Context.** The kernel needs `Box`/`Vec`/`String` long before it owns paging.
+The loader's identity map makes every physical address a valid kernel pointer.
+
+**Decision.** `kheap` takes a 4 MiB contiguous run from the frame allocator,
+initialises `aum_mem::heap::Heap` over it and exposes it as
+`#[global_allocator]` behind a minimal atomic spin lock. Every allocation goes
+through the tested implementation; the kernel-side code is only glue.
+
+**Consequences.** Works today because interrupts are disabled. The instant the
+timer milestone enables them, the lock must save/restore `RFLAGS` (tracked in
+`KNOWN_ISSUES.md` #4) — otherwise a timer interrupt inside an allocation could
+deadlock. When the direct map lands, the heap becomes growable by mapping further
+frame runs instead of relying on contiguity.

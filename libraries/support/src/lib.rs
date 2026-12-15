@@ -25,3 +25,32 @@ pub unsafe extern "C" fn rust_eh_personality() {
         unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) };
     }
 }
+
+/// Unwind-resume stub required by the prebuilt `alloc` archive.
+///
+/// `alloc` (built for the host target) contains cleanup landing pads that call
+/// `_Unwind_Resume`, even when the crate graph is compiled with `panic = "abort"`.
+/// AUM OS has no unwinder and never resumes: aborting here is correct and keeps
+/// the linker quiet.
+///
+/// # Safety
+/// Never reachable from correct code; a panic already aborted before this point.
+#[no_mangle]
+pub unsafe extern "C" fn _Unwind_Resume() -> ! {
+    loop {
+        // SAFETY: parking in ring 0 is always valid.
+        unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }
+    }
+}
+
+/// Companion stub: `alloc` can also reference the backtrace entry point.
+///
+/// # Safety
+/// Never reachable from correct code.
+#[no_mangle]
+pub unsafe extern "C" fn _Unwind_Backtrace() -> ! {
+    loop {
+        // SAFETY: parking in ring 0 is always valid.
+        unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }
+    }
+}

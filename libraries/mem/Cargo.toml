@@ -1,0 +1,10 @@
+[package]
+name = "aum-mem"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "AUM OS physical frame allocator (pure logic, host-testable)"
+
+[dependencies]
