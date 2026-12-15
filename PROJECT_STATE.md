@@ -1,6 +1,6 @@
 # PROJECT_STATE — AUM OS
 
-_Last updated: 2026-12-15 (milestone 2: physical allocator + heap verified in QEMU)_
+_Last updated: 2026-12-15 (milestone 3: allocator, heap and APIC timer verified in QEMU)_
 
 ## Objective
 
@@ -76,7 +76,7 @@ Design constraints that shape everything:
 | P3 | Minimal kernel | **done (QEMU)** — serial, FPU/SSE, GDT/TSS, IDT+IST, exceptions, BootInfo |
 | P4 | Repeatable QEMU boot | **done** — headless harness, PASS/FAIL, screenshot |
 | P5 | Memory management | **partial** — frame allocator + heap done; paging/direct map pending |
-| P6 | Interrupts/timer/APIC | not started (IDT only) |
+| P6 | Interrupts/timer/APIC | **partial** — exceptions, 8259 mask, xAPIC timer; no IOAPIC/MADT yet |
 | P7 | Scheduler/threads | not started |
 | P8 | PCI + framebuffer drivers | not started (boot framebuffer only) |
 | P9 | Input (PS/2 + USB keyboard) | not started |

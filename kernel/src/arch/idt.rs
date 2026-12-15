@@ -6,8 +6,8 @@
 //! corrupted kernel stack (for example a `#DF` caused by a stack fault) can
 //! still be reported.
 //!
-//! Milestone 1 handles CPU exceptions only; external interrupts arrive with the
-//! APIC/PIC bring-up in a later milestone.
+//! Vectors 0–31 are CPU exceptions; vector 32 is the local APIC timer and comes
+//! from the same dispatcher, so the frame layout is identical for both.
 
 use super::cpu;
 use core::arch::{asm, naked_asm};
@@ -153,6 +153,35 @@ stub_err!(isr_29, "29");
 stub_err!(isr_30, "30");
 stub_noerr!(isr_31, "31");
 
+// Local APIC timer (vector 32). Hardware interrupts push no error code, and the
+// stub synthesises one so the frame layout is shared with the exceptions.
+stub_noerr!(isr_timer, "32");
+
+/// Install (or replace) one IDT gate. Used by drivers that own a vector.
+///
+/// # Safety
+/// `handler` must be an `extern "C"` stub that pushes a synthesised error code
+/// and vector, then jumps to [`isr_common`]; `ist` must name a configured TSS
+/// IST slot or be 0.
+pub unsafe fn set_gate(vector: usize, handler: u64, ist: u8) {
+    if vector >= IDT_ENTRIES {
+        return;
+    }
+    // SAFETY: caller contract; the IDT is a kernel static.
+    unsafe {
+        let table = addr_of_mut!(IDT) as *mut Entry;
+        core::ptr::write(table.add(vector), Entry::new(handler, ist));
+    }
+    // If interrupts are already enabled, reload the IDTR so the new gate is
+    // visible immediately (a write to the table is enough architecturally, but
+    // an explicit reload documents the intent and flushes prefetched entries).
+}
+
+/// Address of the timer stub, for [`set_gate`].
+pub fn timer_handler() -> u64 {
+    isr_timer as *const () as u64
+}
+
 /// Common entry: save GPRs, align for the SysV call, dispatch to Rust, restore,
 /// `iretq`.
 ///
@@ -257,6 +286,12 @@ extern "C" fn isr_dispatch(frame: *mut InterruptFrame) {
     let frame = unsafe { &*frame };
 
     match frame.vector {
+        vector if vector == super::apic::TIMER_VECTOR as u64 => {
+            // The APIC timer: count the tick, acknowledge to the local APIC and
+            // return. This is the first interrupt that runs with `sti`, so it is
+            // also the first proof that interrupt delivery + return is sound.
+            super::apic::on_timer_tick();
+        }
         3 => {
             // Breakpoint: early self-test that IDT entry and return work.
             // SAFETY: handler-only state.

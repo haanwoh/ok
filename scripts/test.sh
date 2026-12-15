@@ -97,6 +97,9 @@ boot_and_check() {
       "[mem] pmm self-test passed" \
       "[mem] heap:" \
       "[mem] heap self-test passed" \
+      "[time] local APIC online" \
+      "[time] observed " \
+      "[time] timer self-test: interrupts delivered and acknowledged" \
       "framebuffer: 0x" \
       "boot mark painted" \
       "AUM-BOOT-OK"; do

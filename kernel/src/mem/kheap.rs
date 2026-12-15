@@ -9,18 +9,25 @@
 //!   physical address is a valid kernel pointer),
 //! * a minimal lock, because `GlobalAlloc` must be `Sync`.
 //!
-//! Interrupt safety: the kernel runs with interrupts disabled until the timer
-//! milestone, so a spin lock cannot deadlock against a handler. Once interrupts
-//! exist, the lock must save/restore `RFLAGS` — this is recorded as an open item
-//! in `KNOWN_ISSUES.md` rather than silently assumed.
+//! Interrupt safety: the lock **disables interrupts** while held and restores the
+//! previous `RFLAGS` on release. Disabling (rather than merely saving) is what
+//! makes the allocator safe now that the timer runs: a timer interrupt can never
+//! preempt the kernel in the middle of an allocation and then block forever on a
+//! lock that the interrupted code owns.
+//!
+//! The saved flag lives in a static because `GlobalAlloc` has no place to carry
+//! it. That is sound on a single CPU with interrupts disabled across the critical
+//! section: nothing else can observe or overwrite it. The scheduler milestone
+//! replaces this with a per-CPU structure.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use aum_mem::heap::Heap;
 use aum_mem::PAGE_SIZE;
 
+use crate::arch::interrupt;
 use crate::{kprintln, mem};
 
 /// Backing region size. 4 MiB is enough for the shell-era kernel and small by
@@ -45,6 +52,11 @@ impl LockedHeap {
 
     #[inline]
     fn acquire(&self) {
+        // Disable interrupts *before* taking the lock: if a handler ran while we
+        // held it and tried to allocate, it would spin forever.
+        let was_enabled = interrupt::disable_save();
+        // SAFETY: single CPU with interrupts disabled, no nesting by contract.
+        SAVED_FLAGS.store(was_enabled as u64, Ordering::Relaxed);
         while self
             .locked
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -57,6 +69,8 @@ impl LockedHeap {
     #[inline]
     fn release(&self) {
         self.locked.store(false, Ordering::Release);
+        // SAFETY: the value written by the matching `acquire` on this CPU.
+        unsafe { interrupt::restore(SAVED_FLAGS.load(Ordering::Relaxed) != 0) };
     }
 }
 
@@ -88,6 +102,10 @@ unsafe impl GlobalAlloc for LockedHeap {
         self.release();
     }
 }
+
+/// Interrupt-flag state observed when the lock was taken. Single CPU, interrupts
+/// off across the critical section (see the module documentation).
+static SAVED_FLAGS: AtomicU64 = AtomicU64::new(0);
 
 #[global_allocator]
 static ALLOCATOR: LockedHeap = LockedHeap::new();

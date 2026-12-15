@@ -1,6 +1,6 @@
 # CURRENT_STATUS — AUM OS
 
-_Verified: 2026-12-15 (milestone 2), QEMU 11.0.2 + EDK2 OVMF (x86-64), headless harness._
+_Verified: 2026-12-15 (milestone 3), QEMU 11.0.2 + EDK2 OVMF (x86-64), headless harness._
 
 ## Bottom line
 
@@ -11,7 +11,15 @@ returning from the handler.
 
 `scripts/test.sh` result: **7 passed, 0 failed**.
 
-Milestone 2 adds physical memory management and a kernel heap, both self-tested
+Milestone 3 adds the local APIC timer and runs the CPU with interrupts enabled:
+
+```
+[time] local APIC online: base 0xfee00000, version 0x50014, id 0, 62593800 ticks/s, 100 Hz
+[time] observed 100 ticks in ~1 s (target 100)
+[time] timer self-test: interrupts delivered and acknowledged
+```
+
+Milestone 2 added physical memory management and a kernel heap, both self-tested
 during boot:
 
 ```
@@ -71,7 +79,9 @@ anti-aliased distance-field rasteriser inside the kernel.
 | Physical frame allocator | 6 | firmware-map driven, self-tested in boot, 13 host unit tests |
 | Kernel heap | 6 | first-fit + coalescing, `#[global_allocator]`, Box/Vec/String proven in boot |
 | Virtual memory / paging | 1 | loader tables only; kernel does not own CR3 yet |
-| Timer/APIC/scheduler | 0 | not started |
+| Local APIC + timer | 6 | calibrated against the PIT, 100 Hz, self-tested |
+| Interrupt delivery (`sti`) | 6 | shared stub/dispatcher path, EOI, RFLAGS save/restore |
+| Scheduler | 0 | not started — the tick is counted but nothing is scheduled |
 | Drivers (PCI/NVMe/USB/input) | 0 | not started |
 | Filesystem | 0 | ESP is read only by firmware and loader |
 | Userspace/syscalls | 0 | not started |
@@ -86,6 +96,8 @@ anti-aliased distance-field rasteriser inside the kernel.
   (`\EFI\BOOT\BOOTX64.EFI`), which QEMU's `-drive fat:` provides. On the Dell
   this maps to the USB stick; no NVRAM boot entry is created (that requires
   explicit user approval — see `SECURITY_NOTES.md`).
-* Interrupts are disabled outside the `int3` self-test; there is no timer yet.
-  The heap lock therefore does not need to save `RFLAGS` — that becomes mandatory
-  the moment interrupts are enabled.
+* Interrupts are enabled, but there is no scheduler: the idle loop is `hlt`
+  waiting for ticks. Only the BSP's local APIC is initialised; the second vCPU is
+  not started.
+* The PIT is used only as a calibration reference; its interrupt is masked and it
+  is not a time source.

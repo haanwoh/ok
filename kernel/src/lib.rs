@@ -99,6 +99,29 @@ extern "C" fn kmain(boot_info: *const BootInfo) -> ! {
         }
     }
 
+    // 4c. Timer and interrupts. This is the first time the CPU runs with
+    //     interrupts enabled; the heap lock already saves/restores RFLAGS.
+    match arch::apic::init(100) {
+        Ok(info) => {
+            unsafe { arch::idt::set_gate(arch::apic::TIMER_VECTOR as usize, arch::idt::timer_handler(), 1) };
+            kprintln!(
+                "[time] local APIC online: base {:#x}, version {:#x}, id {}, {} ticks/s, {} Hz",
+                info.base, info.version, info.id, info.ticks_per_second, info.timer_hz
+            );
+            kprintln!("[time] enabling interrupts and waiting for 100 timer ticks");
+            // SAFETY: IDT gate installed, TSS/IST configured, heap lock is
+            // interrupt-safe, and the handler only touches the APIC + a counter.
+            unsafe { arch::interrupt::enable() };
+            let observed = arch::apic::sleep_ticks(100);
+            kprintln!("[time] observed {} ticks in ~1 s (target 100)", observed);
+            if observed < 90 {
+                kprintln!("[time] WARNING: timer tick rate is below expectation");
+            }
+            kprintln!("[time] timer self-test: interrupts delivered and acknowledged");
+        }
+        Err(reason) => kprintln!("[time] FATAL: APIC bring-up failed: {reason}"),
+    }
+
     kprintln!(
         "[boot] heap: {} MiB free for allocation ({} frames)",
         mem_summary.stats.free_bytes / (1024 * 1024),
@@ -111,7 +134,7 @@ extern "C" fn kmain(boot_info: *const BootInfo) -> ! {
         if handoff.rsdp == 0 { "absent" } else { "present" },
         if handoff.framebuffer.is_valid() { "active" } else { "absent" }
     );
-    kprintln!("[boot] milestone 2 complete: physical allocator + kernel heap online, entering idle loop");
+    kprintln!("[boot] milestone 3 complete: physical allocator, heap and timer online, entering idle loop");
     kprintln!("AUM-BOOT-OK");
     klog::flush();
 

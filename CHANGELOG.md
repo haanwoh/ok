@@ -1,5 +1,28 @@
 # CHANGELOG — AUM OS
 
+## [0.0.3] — 2026-12-15 — "time"
+
+The kernel now runs with interrupts enabled and keeps time.
+
+### Added
+
+* `kernel/src/arch/apic.rs`: xAPIC bring-up (SVR/TPR/LVT masking), APIC timer
+  calibration against PIT channel 2, periodic 100 Hz tick, EOI, tick counter and
+  a bounded `sleep_ticks` wait.
+* `kernel/src/arch/pit.rs`: PIT channel-2 timing helper (≤50 ms chunks) used as
+  the calibration reference.
+* `kernel/src/arch/interrupt.rs`: auditable `sti`/`cli` policy with
+  save/disable/restore semantics.
+* IDT gate installation for vectors above 31; the timer shares the existing
+  interrupt frame and dispatcher.
+* Heap lock now disables interrupts while held and restores `RFLAGS`, closing the
+  caveat recorded for milestone 2.
+
+### Verified
+
+`[time] observed 100 ticks in ~1 s`, no faults with interrupts enabled, 7/7
+regression tests.
+
 ## [0.0.2] — 2026-12-15 — "memory"
 
 Physical memory management and a working kernel heap.

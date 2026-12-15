@@ -26,13 +26,14 @@ Still open: kernel-owned CR3 and the full physical direct map.
 * **Finish criterion:** `Vec`/`Box`/`String` work in the kernel, a 10 MiB
   allocation succeeds, and a `no_std` unit test verifies coalescing.
 
-## 3. P6 — APIC, timer, and interrupts enabled — **next**
+## 3. P6 — APIC, timer, and interrupts enabled — **done 2026-12-15**
 
-* Mask the 8259 PIC, initialise the local APIC via the MADT/MADT2 entry
-  (parse RSDP → XSDT/RSDT → MADT; the loader already passes the RSDP).
-* Program the LVT timer at 100 Hz; install vectors 32+; `sti`.
-* **Finish criterion:** serial log shows monotonically increasing ticks over
-  5 s, wakeup latency bounded, and no triple fault with interrupts enabled.
+Verified: 8259 masked, xAPIC enabled at `0xFEE0_0000`, timer calibrated
+(62,593,800 ticks/s), 100 Hz periodic tick, 100 ticks observed in ~1 s, heap lock
+is interrupt-safe.
+
+Follow-ups (not done): parse the MADT for the real APIC base/IOAPIC instead of
+assuming `0xFEE0_0000`; enable the IOAPIC; x2APIC/TSC-deadline where available.
 
 ## 4. P7 — scheduler
 

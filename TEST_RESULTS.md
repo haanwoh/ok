@@ -85,6 +85,39 @@ interrupts, SMP.
 
 ---
 
+## 2026-12-15 — Milestone 3: local APIC timer + interrupts enabled (PASS)
+
+**Command.** `scripts/test.sh` → 7/7.
+
+**Evidence (serial).**
+
+```
+[mem] heap self-test passed: Box/Vec/String allocate and free cleanly
+[time] local APIC online: base 0xfee00000, version 0x50014, id 0, 62593800 ticks/s, 100 Hz
+[time] enabling interrupts and waiting for 100 timer ticks
+[time] observed 100 ticks in ~1 s (target 100)
+[time] timer self-test: interrupts delivered and acknowledged
+[boot] milestone 3 complete: physical allocator, heap and timer online, entering idle loop
+AUM-BOOT-OK
+```
+
+| Claim | How it was verified |
+|---|---|
+| Local APIC is present and responds | version register reads `0x50014` (not all-ones), id 0 |
+| APIC timer frequency measured | calibrated against PIT channel 2 (50 ms window) → 62,593,800 ticks/s |
+| Periodic 100 Hz tick programmed | 100 ticks observed while blocked in `hlt` for ~1 s |
+| Interrupt delivery + EOI + `iretq` with `sti` | first time the CPU runs with interrupts enabled; no fault, timer keeps ticking |
+| Allocator is interrupt-safe | heap lock now disables interrupts around the critical section and restores `RFLAGS` |
+
+**Exercised code paths.** 8259 masking, `IA32_APIC_BASE` MSR read/write, SVR/TPR
+initialisation, LVT masking, PIT channel-2 timing, IDT gate installation for a
+vector above 31, shared `isr_common` path for hardware interrupts, EOI.
+
+**Not covered.** IOAPIC routing, SMP/AP bring-up, preemption (the tick is counted
+but nothing is scheduled), x2APIC, TSC-deadline mode, interrupt latency bounds.
+
+---
+
 ## How to reproduce a run
 
 ```bash

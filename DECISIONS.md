@@ -196,3 +196,45 @@ timer milestone enables them, the lock must save/restore `RFLAGS` (tracked in
 `KNOWN_ISSUES.md` #4) — otherwise a timer interrupt inside an allocation could
 deadlock. When the direct map lands, the heap becomes growable by mapping further
 frame runs instead of relying on contiguity.
+
+---
+
+## ADR-0011 — Interrupt policy: save/disable/restore, and locks disable interrupts
+
+**Status:** accepted
+
+**Context.** The timer milestone turns `sti` on for the first time. Anything that
+was "safe because interrupts are off" becomes a latent deadlock: a tick arriving
+while the heap lock is held, followed by an allocation inside the handler, would
+spin forever.
+
+**Decision.** All interrupt-flag manipulation goes through
+`arch::interrupt::{enable, disable, disable_save, restore, without_interrupts}`.
+Locks that may be taken by both normal and interrupt context disable interrupts
+before acquiring and restore the saved flag after releasing. The heap lock
+follows this rule; the saved flag lives in a static because `GlobalAlloc` cannot
+carry it, which is sound on one CPU with interrupts off across the section.
+
+**Consequences.** Correct on the BSP today. When SMP or nested interrupt handlers
+appear, the static must become per-CPU state (`KNOWN_ISSUES.md` #4). The rule is
+easy to audit: no raw `sti`/`cli` outside `arch::interrupt`.
+
+---
+
+## ADR-0012 — Timer calibration against the PIT, not a guessed frequency
+
+**Status:** accepted
+
+**Context.** The APIC timer's input frequency differs per machine and firmware
+does not report it. Assuming a value produces a clock that is plausibly wrong —
+the kind of "works in QEMU" bug this project must avoid.
+
+**Decision.** Measure it: program the PIT channel 2 as a 50 ms one-shot (its
+1.193182 MHz input is architectural), count APIC timer ticks across that window,
+scale to a per-second value, and program the periodic timer from that. The
+measured frequency is logged every boot.
+
+**Consequences.** Boot cost is 50 ms. The measurement is verified end-to-end by
+observing 100 ticks over ~1 s. On hardware with a PIT-deficient (legacy-free)
+firmware, calibration must move to the HPET or TSC — recorded in
+`KNOWN_ISSUES.md` and `NEXT_ACTIONS.md`.
