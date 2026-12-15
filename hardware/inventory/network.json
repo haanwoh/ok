@@ -1,0 +1,20 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "os_test_network": "disabled (-net none)",
+    "sandbox_uplink": "virtio (host-managed)",
+    "mac_addresses": "deliberately not recorded"
+  },
+  "target_baseline": {
+    "verified": false,
+    "expected": {
+      "wifi": "Intel Wireless-AC 9560 or Wi-Fi 6 AX200 (SKU)",
+      "ethernet": "Realtek/Intel GbE (SKU)"
+    }
+  },
+  "uncertainties": [
+    "Wi-Fi requires firmware blobs and 802.11 state machines; treated as a late milestone."
+  ]
+}

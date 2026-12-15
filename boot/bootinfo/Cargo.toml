@@ -1,0 +1,10 @@
+[package]
+name = "aum-bootinfo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AUM OS boot ABI: the data contract between loader and kernel"
+
+[lib]
+name = "aum_bootinfo"
+path = "src/lib.rs"

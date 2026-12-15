@@ -1,0 +1,158 @@
+# DECISIONS — AUM OS architecture decision records
+
+Format: ADR-NNNN — title, status, context, decision, consequences.
+
+---
+
+## ADR-0001 — Rust for the entire system, assembly only at ABI boundaries
+
+**Status:** accepted (2026-12)
+
+**Context.** The directive requires Rust-first and forbids C kernel/application
+components unless technically impossible. Rust has no stable inline-assembly
+alternative for interrupt entry/exit, `naked` stubs, GDT/TSS loading, or the
+UEFI calling convention.
+
+**Decision.** All logic is Rust. Assembly appears only in `#[unsafe(naked)]`
+stubs (exception entry, context switch), single-instruction register wrappers
+(`lgdt`, `lidt`, `ltr`, `cpuid`, port I/O), and nothing else. The only non-Rust
+object file in the image is `libraries/support`, which is *Rust source* compiled
+with `rustc --emit=obj` because a `no_std` build still needs `memcpy`/`memset`
+symbols before the core library provides them.
+
+**Consequences.** Two build paths (Cargo for crates, raw `rustc` + `rust-lld` for
+final links). Accepted; a future `cargo xtask` will hide it.
+
+---
+
+## ADR-0002 — Custom boot ABI (`aum-bootinfo`) rather than Linux boot protocol
+
+**Status:** accepted
+
+**Context.** Multiboot/GDT/Linux boot protocols carry assumptions (32-bit entry,
+setup headers, no UEFI memory-map fidelity) that constrain a UEFI-native OS.
+
+**Decision.** A versioned `#[repr(C)]` `BootInfo` with magic
+`0x4F4F_4253_4F4D_5541`, version 1, a self-describing `size`, framebuffer
+descriptor, memory map (`MemoryRegion` array), RSDP address, and ACPI-friendly
+flags. The kernel validates magic, version and size before trusting anything.
+
+**Consequences.** Loader and kernel must be updated together when the ABI
+changes; version bumps are recorded in `CHANGELOG.md`.
+
+---
+
+## ADR-0003 — Replace `lld-link` with an in-project ELF→PE32+ converter
+
+**Status:** accepted
+
+**Context.** UEFI requires a PE32+ (EFI application) image; the available
+toolchain has no PE linker (`lld-link` absent, `rust-lld` can emit ELF only),
+and no `objcopy` PE support for x86-64-uefi targets.
+
+**Decision.** `tools/elf2pe` converts the loader's ELF to PE32+:
+`.text/.rdata/.data/.reloc/.bss`, section-aligned RVAs, one page reserved for PE
+headers in the linker script (`. = 0x10001000`), and `IMAGE_REL_BASED_DIR64`
+blocks for the 170 base relocations. It is validated two ways: a hello-world UEFI
+app that prints through `ConOut`, and structural audits of every produced image
+(section bounds, relocation targets, entry point inside `.text`).
+
+**Consequences.** PE layout is our responsibility (a first bug — shifted RVAs by
+0x1000 — was caught by an independent audit and fixed). The converter is
+deterministic and testable in CI. No PE exception directory is emitted yet;
+UEFI does not require one for firmware error handling.
+
+---
+
+## ADR-0004 — Everything is higher-half; loader identity-maps low memory
+
+**Status:** accepted
+
+**Context.** The kernel must know where it is regardless of where firmware put
+its image.
+
+**Decision.** Link the kernel at `0xffffffff80100000` (physical `0x100000`). The
+loader copies segments to their physical addresses, zeroes `.bss`, and builds
+page tables with an 0–8 GiB identity map plus a 16 MiB kernel window at
+`PML4[511]`. `HHDM_BASE` is reserved for the full direct map once the kernel owns
+paging.
+
+**Consequences.** Physical addresses below 8 GiB are directly usable; above that
+the kernel needs the direct map (P5b). The kernel's own CR3 takeover is a P5b
+task so the kernel can add mappings without the loader's help.
+
+---
+
+## ADR-0005 — Dedicated IST stacks for all exceptions
+
+**Status:** accepted
+
+**Context.** A fault on a corrupted stack must still be reportable; a stack
+overflow must not triple-fault silently.
+
+**Decision.** TSS.IST1 points at a 32 KiB stack; every IDT entry has `ist = 1`.
+`isr_common` does **not** reload `rsp`: the CPU already switched stacks, and
+re-loading the IST top would overwrite the hardware frame. It only aligns the
+stack before the SysV call and restores `rsp` from a saved frame pointer after.
+
+**Consequences.** This exact re-load was a real bug (frame corruption producing
+a bogus vector and a `#GP` after `iretq`); the invariant is now documented in
+`kernel/src/arch/idt.rs` and covered by the `int3` self-test plus the boot
+regression's "no FATAL" assertion.
+
+---
+
+## ADR-0006 — Boot-time graphics: GOP framebuffer now, engine later
+
+**Status:** accepted
+
+**Context.** The MX150 is optional and NVIDIA bring-up on real laptops is a long
+project; the desktop must be usable without it.
+
+**Decision.** Draw into the firmware's GOP framebuffer (1280×800 on the QEMU
+baseline, BGR) using a small software rasteriser (anti-aliased discs/rings via
+distance fields). A real rendering engine (damage tracking, vector paths,
+compositor) comes at P12; the Intel iGPU is the primary target for acceleration,
+the MX150 an optional future backend.
+
+**Consequences.** No hardware acceleration yet; resolution depends on the
+firmware's chosen mode. Rendering code is pure Rust with no MMIO.
+
+---
+
+## ADR-0007 — Verification harness asserts serial markers, not "it exited 0"
+
+**Status:** accepted
+
+**Context.** Early bugs (wrong UEFI calling convention, PE RVA shift) produced
+silent failures that a naive "did QEMU start?" check would call success.
+
+**Decision.** `scripts/run-qemu.sh` drives QEMU headless with fresh firmware
+variables, captures COM1 to a file, and only reports PASS when the kernel's own
+`AUM-BOOT-OK` marker appears. `scripts/test.sh` additionally asserts eleven
+progress markers, forbids any `FATAL`/`panic` line, checks ELF/PE structure, and
+validates the screenshot dimensions.
+
+**Consequences.** Failures are informative (the log is printed on every run).
+Boot takes ~2 s, so the whole suite runs in ~5 s and is cheap enough to run
+before every commit.
+
+---
+
+## ADR-0008 — Environment bootstrap fetches tools from PyPI/npm, not upstream
+
+**Status:** accepted, with a documented exit path
+
+**Context.** The reference environment blocks `static.rust-lang.org`,
+`sh.rustup.rs` and the Debian mirror. QEMU must be obtained somehow to verify
+anything.
+
+**Decision.** `scripts/setup-env.sh` installs Rust from `arena-rust-toolchain`
+PyPI wheels and QEMU/EDK2 from the `qemu-portable-linux-x64` npm package, then
+rewrites glibc version requirements and preloads a tiny compatibility shim
+(`tools/qemu-compat/`) so a glibc-2.38 binary runs on glibc 2.36. On a normal
+workstation the same script's steps are replaced by `rustup` + distro packages;
+nothing in the OS image depends on this bootstrap.
+
+**Consequences.** The bootstrap is a *development environment* concern only. It
+is documented, idempotent, and isolated outside the repository (`~/.local`).

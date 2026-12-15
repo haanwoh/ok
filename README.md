@@ -1,1 +1,85 @@
-# ok
+# AUM OS
+
+An independently engineered, Rust-first operating system for x86-64 UEFI machines,
+targeting a **Dell Latitude 5501 (Intel Core i7-8665U / 9850H class, Intel UHD
+620/630 + NVIDIA GeForce MX150)**.
+
+AUM OS is not a Linux distribution, theme, or web shell. It ships its own UEFI
+loader, kernel, rendering engine, desktop shell and applications, and it runs on
+the firmware that shipped with the machine.
+
+```
+UEFI firmware (existing, untouched)
+        │
+        ▼
+  BOOTX64.EFI            boot/uefi-loader — validates + loads the kernel,
+        │                builds page tables, ExitBootServices, hands over BootInfo
+        ▼
+  aum-kernel.elf         kernel/ — owns CPU state, memory, interrupts, drivers
+        │
+        ▼
+  AUM desktop            graphics/ compositor/ desktop/ applications/  (in progress)
+```
+
+## Current status (milestone 1 — verified)
+
+| Piece | State | Level |
+|---|---|---|
+| UEFI loader (PE32+, ELF kernel loading, page tables, handoff) | working | 6 (QEMU+OVMF) |
+| Kernel entry, serial console, BootInfo validation | working | 6 |
+| GDT/TSS, IDT, exception entry with IST stacks | working | 6 |
+| Framebuffer + anti-aliased boot mark | working | 6 |
+| Physical/virtual memory manager | not started | 1 (designed) |
+| Timer, APIC, scheduler, syscalls, FS, networking, desktop | not started | 0–1 |
+
+Verification is honest: everything above is checked by `scripts/test.sh`, which
+boots the real UEFI image in QEMU with EDK2 firmware and asserts serial markers
+plus a framebuffer screenshot. **No physical-hardware validation has happened
+yet** — see `HARDWARE_COMPATIBILITY.md`.
+
+## Quick start
+
+```bash
+scripts/setup-env.sh     # Rust toolchain + QEMU/EDK2 + glibc shim (once)
+scripts/build.sh         # build/kernel ELF + BOOTX64.EFI + ESP tree
+scripts/run-qemu.sh      # boot in QEMU, capture serial log (+ --screenshot)
+scripts/test.sh          # full regression suite
+```
+
+`scripts/setup-env.sh` exists because the reference environment has restricted
+egress: it fetches a Rust toolchain and QEMU/EDK2 from PyPI and npm rather than
+upstream distributions. On a normal Linux workstation, substitute `rustup` and
+your distro's `qemu-system-x86` + `ovmf` packages; nothing else changes.
+
+## Repository map
+
+```
+boot/bootinfo/     boot ABI shared by loader and kernel (no_std, repr(C))
+boot/uefi-loader/  UEFI application (PE32+), ELF kernel loader, page tables
+kernel/            the kernel: arch/, klog, framebuffer, splash
+libraries/support/ freestanding C-runtime stand-ins (memcpy/memset/…)
+tools/elf2pe/      deterministic ELF64 -> UEFI PE32+ converter (see ADR-0003)
+tools/qemu-compat/ glibc-2.38 shim + version-requirement rewriter for the test host
+scripts/           build, run, test, environment setup
+docs/              architecture notes and decision records
+hardware/inventory discovered hardware + target baselines
+```
+
+## Documentation
+
+* `PROJECT_STATE.md` — objective, architecture, milestone, blockers, next tasks
+* `CURRENT_STATUS.md` — what was verified, with evidence
+* `NEXT_ACTIONS.md` — the exact next engineering steps
+* `DECISIONS.md` — architecture decision records
+* `KNOWN_ISSUES.md` — known defects and limitations
+* `TEST_RESULTS.md` — per-run test evidence
+* `HARDWARE_COMPATIBILITY.md` — target hardware support matrix
+* `BUILD_INSTRUCTIONS.md` — reproducible builds and release artifacts
+* `SECURITY_NOTES.md` — security model and open questions
+* `CHANGELOG.md` — engineering log
+
+## Licence
+
+MIT (see `LICENSE`). No third-party OS code is copied; QEMU/EDK2
+and the Rust toolchain are used as *development tools* only and are not part of
+the AUM OS image.

@@ -1,0 +1,14 @@
+[package]
+name = "aum-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AUM OS kernel (freestanding staticlib; linked by scripts/build.sh)"
+
+[lib]
+name = "aum_kernel"
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+aum-bootinfo = { path = "../boot/bootinfo" }

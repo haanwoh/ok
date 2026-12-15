@@ -1,0 +1,11 @@
+[package]
+name = "aum-support"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Freestanding runtime support for AUM OS boot stages (memory primitives, personality stub)"
+
+[lib]
+name = "aum_support"
+path = "src/lib.rs"
+crate-type = ["rlib"]

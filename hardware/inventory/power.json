@@ -1,0 +1,18 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "power_management": "none implemented in AUM OS"
+  },
+  "target_baseline": {
+    "verified": false,
+    "expected": {
+      "battery": "3-cell 42/68 Wh (SKU)",
+      "psu": "65-90 W USB-C or barrel"
+    }
+  },
+  "uncertainties": [
+    "Battery/thermal/fan control is unimplemented; a real laptop boot must not assume it."
+  ]
+}

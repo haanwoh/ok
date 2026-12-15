@@ -1,0 +1,36 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "model": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "logical_cpus": 2,
+    "hypervisor": "KVM",
+    "source": "/proc/cpuinfo"
+  },
+  "target_baseline": {
+    "machine": "Dell Latitude 5501",
+    "verified": false,
+    "expected": {
+      "family": "Intel 8th/9th-gen Core (Whiskey Lake / Coffee Lake Refresh)",
+      "cores_threads": "4C/8T (SKU dependent)",
+      "features_expected": [
+        "long mode",
+        "SSE2",
+        "AVX2",
+        "NX",
+        "SMEP",
+        "SMAP",
+        "PCID",
+        "x2APIC",
+        "TSC"
+      ],
+      "features_absent_by_design": [
+        "AVX-512"
+      ]
+    }
+  },
+  "uncertainties": [
+    "Sandbox CPU is virtualised; CPUID leaves differ from the Dell (e.g. nx/smep/smap report false)."
+  ]
+}

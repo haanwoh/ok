@@ -1,0 +1,21 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "total_kb": 4034452,
+    "available_kb": 3674980,
+    "source": "/proc/meminfo"
+  },
+  "target_baseline": {
+    "verified": false,
+    "expected": {
+      "type": "DDR4-2666 SO-DIMM",
+      "capacity_gib": "8-32",
+      "slots": 2
+    }
+  },
+  "uncertainties": [
+    "Target capacity and slot configuration are SKU dependent."
+  ]
+}

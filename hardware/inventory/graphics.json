@@ -1,0 +1,22 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "host_display": "none (headless)",
+    "guest_framebuffer": "QEMU stdvga 1280x800, 32bpp, BGR, stride 5120",
+    "source": "AUM loader GOP query"
+  },
+  "target_baseline": {
+    "verified": false,
+    "expected": {
+      "igpu": "Intel UHD Graphics 620",
+      "dgpu": "NVIDIA GeForce MX150 2 GB GDDR5",
+      "panel": "15.6\" 1920x1080 eDP IPS",
+      "firmware_framebuffer": "GOP linear framebuffer available on the Dell UEFI"
+    }
+  },
+  "uncertainties": [
+    "Dell UEFI may hand over a framebuffer with a different format/stride; the kernel reads the descriptor rather than assuming."
+  ]
+}

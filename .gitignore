@@ -1,0 +1,14 @@
+# Build outputs
+/build/
+/target/
+
+# Toolchains / caches installed by scripts/setup-env.sh (outside the repo too)
+/.toolchain/
+
+# Editor / OS noise
+*.swp
+.DS_Store
+
+# Screenshots and logs produced by the test harness
+*.ppm
+*.png.tmp

@@ -1,0 +1,42 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "bus": "not exposed (kernel cmdline contains pci=off)",
+    "device_count": 0
+  },
+  "target_baseline": {
+    "verified": false,
+    "expected": [
+      {
+        "function": "iGPU",
+        "device": "Intel UHD Graphics 620",
+        "class": "0x030000"
+      },
+      {
+        "function": "dGPU",
+        "device": "NVIDIA GeForce MX150 (2 GB)",
+        "class": "0x030200",
+        "note": "SKU dependent, optional for AUM"
+      },
+      {
+        "function": "NVMe SSD",
+        "class": "0x010802"
+      },
+      {
+        "function": "Wi-Fi",
+        "device": "Intel Wireless-AC 9560 or Wi-Fi 6 AX200",
+        "class": "0x028000"
+      },
+      {
+        "function": "Ethernet",
+        "class": "0x020000",
+        "note": "SKU dependent"
+      }
+    ]
+  },
+  "uncertainties": [
+    "No PCI bus in the sandbox: all bus/device/function numbers must be measured on the Dell."
+  ]
+}

@@ -1,0 +1,10 @@
+[package]
+name = "elf2pe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Convert a fully linked ELF64 image into a UEFI PE32+ application image"
+
+[[bin]]
+name = "elf2pe"
+path = "src/main.rs"

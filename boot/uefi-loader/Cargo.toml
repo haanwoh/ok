@@ -1,0 +1,20 @@
+[package]
+name = "aum-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AUM OS UEFI bootloader (PE32+ application)"
+
+[dependencies]
+aum-bootinfo = { path = "../bootinfo" }
+
+[lib]
+name = "aum_loader"
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[[bin]]
+name = "aum-loader"
+path = "src/main.rs"
+test = false
+bench = false

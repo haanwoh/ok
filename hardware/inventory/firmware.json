@@ -1,0 +1,23 @@
+{
+  "generated": "2026-12-15",
+  "scope": "development sandbox (KVM guest)",
+  "verified": true,
+  "measured": {
+    "interface": "ACPI only",
+    "efi_variables": "unavailable (no /sys/firmware/efi)",
+    "dmi": "not accessible",
+    "source": "/sys/firmware"
+  },
+  "target_baseline": {
+    "verified": false,
+    "expected": {
+      "vendor": "Dell UEFI (Insyde core)",
+      "secure_boot": "capable, currently unsupported by AUM",
+      "tpm": "TPM 2.0",
+      "boot_path": "removable media \\EFI\\BOOT\\BOOTX64.EFI"
+    }
+  },
+  "uncertainties": [
+    "Secure Boot behaviour, DBX updates and NVRAM semantics are firmware-specific and untested."
+  ]
+}
