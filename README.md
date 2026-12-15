@@ -21,7 +21,12 @@ UEFI firmware (existing, untouched)
   AUM desktop            graphics/ compositor/ desktop/ applications/  (in progress)
 ```
 
-## Current status (milestone 1 — verified)
+![AUM OS boot mark rendered by the kernel on the UEFI GOP framebuffer](docs/media/boot-mark.png)
+
+_Rendered by the kernel itself on the firmware framebuffer at 1280×800
+(`docs/media/boot-mark.png`, captured from QEMU by the test harness)._
+
+## Current status (milestone 4 — verified)
 
 | Piece | State | Level |
 |---|---|---|

@@ -37,7 +37,8 @@ by `exception path verified end-to-end`. This exercises IDT lookup, IST1 stack
 switch, GPR save/restore, Rust dispatch and `iretq`.
 
 **Visual evidence.** `build/frame.png` — 1280×800 boot mark (aperture ring,
-accent dot, halo, progress hairline).
+accent dot, halo, progress hairline). Archived in the repository as
+`docs/media/boot-mark.png` so the evidence survives build cleanups.
 
 **Regressions fixed during this run** (each was reproduced, then verified fixed
 by re-running the suite):
