@@ -1,6 +1,8 @@
 # PROJECT_STATE — AUM OS
 
-_Last updated: 2026-12-15 (milestone 4: allocator, heap, APIC timer and cooperative scheduler verified in QEMU)_
+_Last updated: 2026-12-16 (milestone 4 + hardening audit: critical CPUID
+corruption fixed, boot ABI made honest, untrusted-input paths bounded).
+Audit report: [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md)._
 
 ## Objective
 

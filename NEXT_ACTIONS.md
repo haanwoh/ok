@@ -3,6 +3,18 @@
 Ordered, small, verifiable steps. Each entry states the finish criterion so
 "done" cannot be faked.
 
+## 0. Audit follow-ups (2026-12-16) — **all closed**
+
+The audit (`docs/AUDIT-REPORT.md`) produced five critical/hardening fixes; each
+one is committed with its own evidence. What remains from it is *milestone* work,
+not repairs: preemption, SMP/MADT, a kernel-owned CR3, drivers, and real-hardware
+validation — see the scorecard in §6 of the report for the effort attached to
+each. Two items are deliberately not attempted here because the environment
+cannot supply them:
+
+* real Dell Latitude 5501 validation (no physical machine — `KNOWN_ISSUES` #1);
+* CI (needs a runner with KVM; the suite is fully scripted and ready for one).
+
 ## 1. P5a — physical memory manager — **done 2026-12-15**
 
 Verified: `[mem] pmm: … 965 MiB free`, 1024-frame self-test, 13 host unit tests.
@@ -14,14 +26,15 @@ Verified: `[mem] pmm: … 965 MiB free`, 1024-frame self-test, 13 host unit test
   from the real map, and a kernel self-test allocates/frees 1024 frames,
   verifying no overlap with reserved ranges and that double-free is caught.
 
-## 2. P5b — direct map + kernel heap — **heap done, direct map pending**
+## 2. P5b — direct map + kernel heap — **heap done, loader direct map done, kernel-owned CR3 pending**
 
 Heap verified (`Box`/`Vec`/`String` in kernel, self-test, 10 host unit tests).
 Still open: kernel-owned CR3 and the full physical direct map.
 
 
-* Map all physical memory at `HHDM_BASE` in the kernel's own page tables (the
-  loader currently provides a 8 GiB identity map plus a 16 MiB kernel window).
+* Map all physical memory at `HHDM_BASE` in the kernel's own page tables. The
+  loader now provides an 8 GiB identity map, a matching 8 GiB direct map (audit
+  C2) and a 16 MiB kernel window; the kernel still has to take ownership of CR3.
 * Build a `linked_list_allocator`-style heap; register `#[global_allocator]`.
 * **Finish criterion:** `Vec`/`Box`/`String` work in the kernel, a 10 MiB
   allocation succeeds, and a `no_std` unit test verifies coalescing.

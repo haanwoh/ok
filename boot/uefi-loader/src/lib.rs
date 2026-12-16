@@ -87,7 +87,7 @@ unsafe fn run(image_handle: Handle, st: *mut SystemTable) -> Status {
     unsafe { console::init(st_ref.con_out) };
     early::mark("AUM-L: console bound");
 
-    lprintln!("AUM OS bootloader 0.1.0 (UEFI, x86-64)");
+    lprintln!("AUM OS bootloader {} (UEFI, x86-64)", env!("CARGO_PKG_VERSION"));
     console::clear();
     lprintln!();
     lprintln!("[loader] firmware vendor: {}", firmware_vendor_name(&st_ref));
@@ -198,7 +198,10 @@ unsafe fn run(image_handle: Handle, st: *mut SystemTable) -> Status {
         Ok(cr3) => cr3,
         Err(err) => halt(err),
     };
-    lprintln!("[loader] boot page tables built: CR3={cr3:#x} (identity 8 GiB + kernel 16 MiB)");
+    lprintln!(
+        "[loader] boot page tables built: CR3={cr3:#x} (identity 8 GiB + direct map at {:#x} + kernel 16 MiB)",
+        aum_bootinfo::HHDM_BASE
+    );
 
     // ---- kernel stack ------------------------------------------------------
     let mut stack_base = 0u64;

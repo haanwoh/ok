@@ -18,6 +18,8 @@ BUILD="$ROOT/build"
 QEMU_DIR="${AUM_QEMU_DIR:-$HOME/.local/qemu}"
 SHIM="${AUM_QEMU_SHIM:-$HOME/.local/qemu-shim/libglibc238shim.so}"
 MEMORY="${AUM_MEMORY:-1024M}"
+# AUM_GPU=none boots headless (no GOP framebuffer) to exercise the fallback path.
+GPU="${AUM_GPU:-std}"
 
 TIMEOUT=35
 SCREENSHOT=0
@@ -59,7 +61,7 @@ QEMU_ENV=(env "LD_LIBRARY_PATH=$QEMU_DIR/lib")
   -drive if=pflash,format=raw,unit=0,file="$QEMU_DIR/share/qemu/edk2-x86_64-code.fd",readonly=on \
   -drive if=pflash,format=raw,unit=1,file="$VARS" \
   -drive format=raw,file="fat:rw:$BUILD/esp" \
-  -vga std \
+  -vga "$GPU" \
   -display none \
   -serial "file:$BUILD/serial.log" \
   -monitor "unix:$MONITOR,server,nowait" \

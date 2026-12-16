@@ -15,8 +15,10 @@ for, untested) · **⬜ planned** · **❌ unsupported**.
 | UEFI firmware | ✅ EDK2 OVMF | 🟡 Dell Insyde UEFI, Secure Boot **off** for now | Secure Boot would reject an unsigned image (KNOWN_ISSUES #6) |
 | ESP layout | ✅ `\EFI\BOOT\BOOTX64.EFI` | 🟡 same path on a FAT32 ESP | Removable-path fallback works without NVRAM entries |
 | GOP framebuffer | ✅ 1280×800, BGR, stride 5120 | 🟡 UHD 620/630, mode chosen by firmware | Kernel reads pixel format, does not assume 32-bpp RGB |
-| Memory map | ✅ 100 regions / 4896 B | 🟡 Dell maps include reserved MMIO holes | Kernel validates and never allocates non-`Usable` ranges |
-| RSDP/ACPI | ✅ present | 🟡 expected | Only presence is checked so far |
+| Memory map | ✅ 100 regions / 4896 B, bounded + alignment/overlap checked | 🟡 Dell maps include reserved MMIO holes | Kernel rejects absurd counts, wrapping/unaligned regions and overlapping `Usable` ranges |
+| RSDP/ACPI | ✅ signature + checksum validated (rev 2, 36 B) | 🟡 expected | Kernel verifies the ACPI checksum before trusting the table address |
+| Direct map | ✅ 8 GiB at `0xFFFF_8000_0000_0000`, verified at boot | 🟡 expected | Loader builds it; kernel proves `phys + offset` resolves |
+| Minimum RAM | ✅ 304 MiB – 3 GiB swept | 🟡 Dell has ≥ 8 GiB | Below 304 MiB EDK2/OVMF fails first (KNOWN_ISSUES #11) |
 | ExitBootServices | ✅ works | 🟡 Dell firmware may require retrying with a fresh map | Loader already re-reads the map if the call fails |
 
 ## CPU

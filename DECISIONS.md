@@ -262,3 +262,66 @@ adds a preemption point in the timer handler (rewrite the frame's `rip`/`rsp`
 from the scheduler's saved contexts) and reaps finished task stacks. Because the
 switch path is already proven, a preemption bug can be attributed to the frame
 rewrite alone.
+
+---
+
+## ADR-0014 — Use compiler intrinsics for privileged instructions that alias a reserved register
+
+**Status:** accepted (post-incident, 2026-12-16)
+
+**Context.** `CPUID` writes `RBX`, which is callee-saved. The classic hand-written
+sequence saves it through a spare register:
+
+```asm
+mov {tmp:e}, ebx
+cpuid
+xchg {tmp:e}, ebx
+```
+
+This is correct only if the compiler does not allocate `RBX` for `tmp`. LLVM may
+do exactly that, and then `mov` is a no-op, `cpuid` destroys the caller's `RBX`,
+and the `xchg` restores something else. The failure is silent, layout-dependent,
+and in a kernel it presents as unrelated memory corruption: the audit saw a tick
+counter read back as `0x00090F16_00090F16` and a later print take `#GP` on a wild
+pointer. It survived bisection over interrupts, PIT calibration and timer
+programming because the bug is in codegen, not in any of those subsystems.
+
+**Decision.** Privileged instructions whose result set includes a reserved or
+callee-saved register are reached through the compiler intrinsic when one exists
+(`core::arch::x86_64::__cpuid`, `__cpuid_count`). Hand-written wrappers are
+restricted to instructions whose operands we can name exactly (`rdmsr`/`wrmsr`,
+port I/O, `lgdt`/`lidt`, `sti`/`cli`).
+
+**Consequences.** The wrapper is one line longer to explain but cannot depend on
+register allocation. `tools/gdb_watch.py` (a `Z2` hardware-watchpoint client for
+the QEMU gdbstub) is part of the debugging kit: the decisive observation here was
+that the watchpoint **never fired on a write**, which reclassified the bug from
+"stray store" to "clobbered register".
+
+---
+
+## ADR-0015 — The kernel validates the whole handoff; the loader proves the map
+
+**Status:** accepted (2026-12-16)
+
+**Context.** The boot ABI said "kernel validates before calling", but the kernel
+consumed the loader's region count, region endpoints and framebuffer span
+unchecked, and the loader advertised a direct map it never built. Trust in both
+directions was documentation rather than code.
+
+**Decision.** Two rules, enforced in code, with a test each:
+
+1. Every field crossing the loader→kernel boundary is bounded before use: region
+   count (`MAX_REGIONS`), pointer alignment, non-empty and page-aligned regions,
+   non-wrapping endpoints, non-overlapping `Usable` ranges, a bounded framebuffer
+   span, and a `BootInfo` size range. Violations are fatal with a diagnostic that
+   names the value — never a silent clamp.
+2. Advertised mappings are verified, not assumed: the loader builds the direct
+   map it reports, and the kernel proves at boot that `phys + hhdm_offset`
+   resolves by reading the handoff block through both views.
+
+**Consequences.** A loader/kernel or firmware/loader mismatch fails loudly at
+boot with the offending value in the log, instead of surfacing as an unrelated
+fault later. Host-side tests (`unit/boot-contract`, 5 cases) cover the hostile
+inputs that cannot be produced by the real loader. The cost is one extra page
+table entry and ~1 KiB of code in the boot path.

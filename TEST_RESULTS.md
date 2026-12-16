@@ -148,6 +148,45 @@ task's stack is not yet returned to the allocator), priority, CPU affinity, SMP.
 
 ---
 
+## 2026-12-16 — Audit + hardening (PASS)
+
+**Environment.** Same KVM guest and QEMU/EDK2 as above; `AUM_MEMORY` and
+`AUM_GPU` varied to cover the RAM and framebuffer axes. Full narrative:
+`docs/AUDIT-REPORT.md`.
+
+**Suite.** `scripts/test.sh` → **8 passed, 0 failed** (was 7/7 before the audit;
+`unit/boot-contract` was added).
+
+| Test | Result | What it proves |
+|---|---|---|
+| `build` | PASS | kernel + loader build warning-free after the CPUID and handoff changes |
+| `artifact/manifest` | PASS | staged ESP is complete |
+| `artifact/kernel-elf` | PASS | entry still in the higher-half window |
+| `artifact/pe-headers` | PASS | loader PE remains valid for firmware |
+| `unit/mem-allocator` | PASS | 23 allocator/heap tests |
+| `unit/boot-contract` | PASS | 5 new tests: hostile region counts, wrapping ends, impossible geometry, absurd ABI size |
+| `boot/serial-markers` | PASS | full boot incl. `AUM-BOOT-OK`, no `FATAL`/`panic` |
+| `gfx/screenshot` | PASS | 1280×800 capture still valid |
+
+**Failure-mode matrix.**
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| 304 / 320 / 384 / 448 / 512 / 768 / 1024 MiB | PASS | `[boot] ready: … usable RAM … AUM-BOOT-OK` |
+| 2048 MiB | PASS | `1989 MiB usable RAM in 104 regions` |
+| 3072 MiB | PASS | `3013 MiB usable RAM in 101 regions` |
+| 288 MiB | firmware exception dump before kernel entry | not a kernel defect; support boundary (`KNOWN_ISSUES` #11) |
+| 256 MiB | firmware stalls inside `ConOut->OutputString` (RIP in OVMF, `R15`=ConOut) | same boundary |
+| Headless (`AUM_GPU=none`) | PASS | `framebuffer absent`, boot continues to `AUM-BOOT-OK` |
+| `int3` self-test | PASS | `breakpoint self-test: vector 3 handled, rip=…` |
+| ACPI RSDP validation | PASS | `signature and checksum valid (rev 2, 36 bytes)` |
+| Direct map validation | PASS | `direct map verified: phys 0x10032018 …` |
+| CPUID A/B regression | PASS | hand-written asm → FAIL (`2549861954686742 ticks`); intrinsic → PASS (`100 ticks`) |
+
+**Not covered.** Preemption, SMP, physical hardware, long-run (>60 s) stability.
+
+---
+
 ## How to reproduce a run
 
 ```bash

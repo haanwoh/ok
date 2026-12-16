@@ -8,8 +8,8 @@ or tooling.
 | # | Sev | Issue | Impact | Plan |
 |---|---|---|---|---|
 | 1 | S1 | No physical Dell 5501 available; sandbox is a KVM guest without DMI/EFI variables | Real-hardware behaviour unverified: Dell GOP modes, Secure Boot, MX150 power, NVMe, keyboard | P0 remainder; requires the user at the machine (`NEXT_ACTIONS.md` §6) |
-| 2 | S2 | Interrupts are disabled after boot; no timer/APIC yet | Kernel cannot preempt or sleep; idle loop is a `hlt` spin | P6 (APIC + LVT timer) |
-| 3 | S2 | Loader page tables are a fixed 8 GiB identity map + 16 MiB kernel window | No direct map above 8 GiB (machine may have more RAM); kernel cannot create mappings | P5b: kernel builds its own CR3 with a full direct map |
+| 2 | S3 | Timer and local APIC are online (milestone 3), but there is no IOAPIC/MADT driver | Legacy PIC is masked, not routed through; external interrupts unused | MADT parsing with SMP |
+| 3 | S2 | Loader page tables are a fixed 8 GiB identity map + matching 8 GiB direct map + 16 MiB kernel window | Physical memory above 8 GiB is unreachable; the kernel cannot create mappings of its own | P5b: kernel builds its own CR3 with a full direct map (audit C2 fixed the missing map itself) |
 | 4 | S3 | Heap lock relies on a single static to hold saved `RFLAGS` | Sound only on one CPU with interrupts off across the section (true today) | Replace with per-CPU state when SMP lands |
 | 5 | S2 | Boot image is a directory tree (`build/esp`), not a writable FAT image | Cannot yet produce USB media outside QEMU's `fat:` driver | `scripts/make-image.sh` (own FAT32 writer) |
 | 6 | S2 | Secure Boot is not supported (image unsigned, no shim) | Requires disabling Secure Boot on the target, which is a user decision | Documented in `SECURITY_NOTES.md`; signing shim is future work |
@@ -19,6 +19,8 @@ or tooling.
 | 8 | S3 | Panic path prints to COM1 only; no on-screen panic | A panic on a machine without serial is invisible | Add framebuffer panic console at P8 |
 | 9 | S3 | QEMU in this environment needs a glibc shim + rewritten ELF versions | Tooling-only friction | `scripts/setup-env.sh` handles it; disappears on a normal host |
 | 10 | S3 | `tools/elf2pe` has no unit tests yet | Regressions caught by structural audit only | Backlog: property tests |
+| 11 | S2 | Minimum supported RAM is 304 MiB; below that EDK2/OVMF fails first (288 MiB: firmware exception dump; 256 MiB: firmware stalls inside `ConOut->OutputString`, RIP in OVMF) | The boot chain is unusable on very small VMs; the failure is *outside* our code and is therefore not fixable here | Documented support boundary; memory sweep 304 MiB – 3 GiB passes (`docs/AUDIT-REPORT.md` §5) |
+| 12 | S3 | No CI: the regression suite is manual | A regression is caught at commit time only if a human remembers to run it | Add a CI runner with QEMU/KVM (backlog) |
 
 ## Closed (kept for the regression mindset)
 
@@ -33,3 +35,9 @@ or tooling.
 | 17 | Partial frames at region edges became allocatable | Inward rounding when releasing, outward when reserving |
 | 18 | Heap payload misaligned at 64 B | Operator precedence bug, now covered by an alignment test |
 | 19 | Heap lock did not save/restore `RFLAGS` | Fixed in the same change that enabled interrupts (ADR-0011) |
+| 20 | `CPUID` destroyed `RBX` when LLVM allocated it for the save temporary — boot depended on code layout, `TICKS` read as `0x00090F16_00090F16` and a later print took `#GP` | `core::arch::x86_64::__cpuid`/`__cpuid_count`; A/B proved on one tree (audit C1) |
+| 21 | Loader advertised a direct map that the page tables never built; the first kernel access through it faulted | PML4 slot 256 shares the identity-map tables; kernel verifies the offset at boot (audit C2) |
+| 22 | Kernel built a slice from the loader's region count unvalidated (`2^64` regions walked off mapped memory) | `MAX_REGIONS`, `checked_slice()`, kernel refuses absurd counts (audit C3) |
+| 23 | Logger could deadlock on the very failure it was reporting | Interrupts masked across the lock + lock-free fault mode in panic/exception paths (audit C4) |
+| 24 | Handoff contained a non-page-aligned `KernelImage` region (length `0xa8110`) | Loader rounds the reservation; kernel now rejects unaligned regions (audit C5) |
+| 25 | RSDP was reported "present" without any validation; framebuffer span and region endpoints were unbounded | Signature/checksum validation, bounded spans, `checked_end`, overlap and alignment checks (audit H1–H8) |

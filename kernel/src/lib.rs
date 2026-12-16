@@ -31,7 +31,8 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Version string reported in the boot log and (later) by the system service.
-pub const VERSION: &str = "0.1.0";
+/// Derived from `Cargo.toml` so the banner cannot drift from the crate version.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Kernel entry point, called by the UEFI loader with the SysV C ABI after
 /// `ExitBootServices`. Never returns.

@@ -1,5 +1,54 @@
 # CHANGELOG — AUM OS
 
+## [0.1.0] — 2026-12-16 — "audit"
+
+> Version labels here are release tags; the workspace crate version is `0.1.0`
+> and every banner now derives from `Cargo.toml` instead of hard-coding it.
+
+Hardening release: one critical latent bug fixed, the boot ABI made honest, and
+the untrusted-input paths bounded. Full write-up: `docs/AUDIT-REPORT.md`.
+
+### Fixed
+
+* **Critical:** `arch::cpu` CPUID destroyed `RBX` whenever LLVM allocated it for
+  the save temporary. A callee-saved register died silently, the tick counter read
+  back as `0x00090F16_00090F16` and a later print took `#GP`. Boot success
+  depended on code layout. Now uses `core::arch::x86_64::__cpuid`/`__cpuid_count`;
+  A/B proven on one tree (fail → pass).
+* **Loader:** the direct map it advertised in `BootInfo::hhdm_offset` did not
+  exist in the page tables, so every kernel access through it faulted. PML4 slot
+  256 now maps the same 8 GiB by sharing the identity-map tables.
+* **Loader:** the kernel reservation ended on a non-page boundary (`0xa8110`),
+  violating the handoff contract; the reservation and reported size are rounded.
+* **Kernel:** `MemoryMapInfo::as_slice` built an unbounded slice from the loader's
+  region count; `MAX_REGIONS` + `checked_slice()` now bound it.
+* **Kernel:** the logger could deadlock on the failure it was reporting
+  (interrupt-safe lock; lock-free fault mode; panic location printed).
+* **Kernel:** handoff validation now checks region alignment, emptiness, address
+  wrap, usable-region overlap (double ownership), and validates the ACPI RSDP
+  signature + checksum instead of only logging that it exists.
+* **Kernel:** framebuffer offsets are `usize` (`u32` wrapped for very wide modes),
+  and descriptors with an overflowing span are rejected.
+* **`aum-bootinfo`:** `MemoryRegion::end()` wrapped; `FramebufferInfo::is_valid`
+  accepted overflowing geometry; `BootInfo::is_valid` accepted absurd sizes.
+
+### Added
+
+* `tools/gdb_watch.py` — QEMU-gdbstub client with `Z2` hardware watchpoints and
+  `--skip`; `scripts/run-qemu.sh --gdb` to attach. This is what localised the
+  CPUID bug (the watchpoint never fired on a *write*).
+* `scripts/run-qemu.sh`: `AUM_GPU=none` boots headless so the no-framebuffer path
+  is exercised, and `AUM_MEMORY` is documented as a test axis.
+* Five host-side boot-contract tests (`unit/boot-contract`), bringing the suite to
+  8 checks / 28 unit tests.
+
+### Verified
+
+Memory sweep 304 MiB – 3 GiB (PASS at every size), headless boot, `int3` fault
+path, watchpoint attach, `scripts/test.sh` 8/8. Below 304 MiB the firmware fails
+first (288 MiB exception dump, 256 MiB console stall) — documented as an explicit
+support boundary (`KNOWN_ISSUES` #11).
+
 ## [0.0.4] — 2026-12-15 — "threads"
 
 Cooperative kernel threads on top of the APIC tick.
