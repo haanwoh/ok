@@ -102,3 +102,58 @@ impl fmt::Write for SerialWriter {
         Ok(())
     }
 }
+
+/// Raw, allocation-free, lock-free serial output used by the earliest and most
+/// fragile paths (panic, exception dispatch, interrupt-handler diagnostics).
+///
+/// This deliberately bypasses `core::fmt`: formatting pulls in code that uses
+/// the red zone, which is unsafe to reach while an interrupt may be delivered.
+/// Only whole literals and hex digits are emitted here.
+pub fn raw_str(text: &str) {
+    for byte in text.as_bytes() {
+        raw_byte(*byte);
+    }
+}
+
+/// Emit one byte on COM1 (polled).
+pub fn raw_byte(byte: u8) {
+    // SAFETY: COM1 is initialised and polled writes are valid in ring 0.
+    unsafe {
+        while (inb(COM1 + 5) & LSR_THR_EMPTY) == 0 {
+            core::hint::spin_loop();
+        }
+        outb(COM1, byte);
+    }
+}
+
+/// Emit a 64-bit value as hex without formatting machinery.
+pub fn raw_hex_u64(value: u64) {
+    raw_str("0x");
+    let mut started = false;
+    for shift in (0..16).rev() {
+        let nibble = ((value >> (shift * 4)) & 0xF) as u8;
+        if nibble != 0 || started || shift == 0 {
+            started = true;
+            raw_byte(if nibble < 10 { b'0' + nibble } else { b'a' + nibble - 10 });
+        }
+    }
+}
+
+/// Emit a 64-bit value as decimal without formatting machinery.
+pub fn raw_dec_u64(mut value: u64) {
+    if value == 0 {
+        raw_byte(b'0');
+        return;
+    }
+    let mut digits = [0u8; 20];
+    let mut count = 0;
+    while value > 0 {
+        digits[count] = b'0' + (value % 10) as u8;
+        value /= 10;
+        count += 1;
+    }
+    while count > 0 {
+        count -= 1;
+        raw_byte(digits[count]);
+    }
+}

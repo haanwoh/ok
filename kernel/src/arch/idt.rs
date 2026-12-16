@@ -302,6 +302,9 @@ extern "C" fn isr_dispatch(frame: *mut InterruptFrame) {
             ));
         }
         vector => {
+            // A fault may have happened while the logger held its lock; switch to
+            // best-effort output so the report is printed instead of deadlocking.
+            crate::klog::enter_fault_mode();
             crate::klog::write_fmt(format_args!(
                 "\n[cpu] FATAL: {} (vector {}) error={:#x}\n",
                 cpu::exception_name(vector),

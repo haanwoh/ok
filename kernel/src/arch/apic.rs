@@ -80,9 +80,12 @@ fn write(offset: u32, value: u32) {
     unsafe { core::ptr::write_volatile((base + offset as u64) as *mut u32, value) }
 }
 
+/// Cached local-APIC base address so hot paths avoid the `IA32_APIC_BASE` MSR.
+/// Zero means "not yet read"; a real base is never zero because the register is
+/// page aligned and the enable bit is set.
+static CACHED: AtomicU64 = AtomicU64::new(0);
+
 fn base_address() -> u64 {
-    // Cache the base in a static so handlers do not pay an MSR read.
-    static CACHED: AtomicU64 = AtomicU64::new(0);
     let cached = CACHED.load(Ordering::Relaxed);
     if cached != 0 {
         return cached;
