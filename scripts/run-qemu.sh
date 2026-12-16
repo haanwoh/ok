@@ -10,6 +10,7 @@
 #
 # The guest is headless: firmware and kernel output goes to the serial port, and
 # --screenshot captures the framebuffer through the QEMU monitor (PPM -> PNG).
+# --gdb        exposes a gdbstub on tcp::1234 (used by tools/gdb_watch.py).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,11 +21,13 @@ MEMORY="${AUM_MEMORY:-1024M}"
 
 TIMEOUT=35
 SCREENSHOT=0
+GDB=0
 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --screenshot) SCREENSHOT=1; shift ;;
+    --gdb) GDB=1; shift ;;
     --debug) EXTRA+=(-d int,cpu_reset -D "$BUILD/qemu-debug.log"); shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
@@ -62,6 +65,7 @@ QEMU_ENV=(env "LD_LIBRARY_PATH=$QEMU_DIR/lib")
   -monitor "unix:$MONITOR,server,nowait" \
   -net none \
   -no-reboot \
+  ${GDB:+-gdb tcp::1234} \
   "${EXTRA[@]}" &
 QEMU_PID=$!
 
