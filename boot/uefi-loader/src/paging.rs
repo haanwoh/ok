@@ -1,10 +1,14 @@
 //! Boot page tables.
 //!
-//! Two disjoint mappings are enough for handoff:
+//! Three mappings are built for handoff:
 //!
 //! * an identity map of the first 8 GiB (2 MiB pages) so the loader, the kernel
 //!   image and the firmware-provided framebuffer stay addressable across the
 //!   `CR3` switch;
+//! * a higher-half direct map (HHDM) at `0xFFFF800000000000` covering the same
+//!   8 GiB, so that `virt = phys + HHDM_BASE` works for every physical address
+//!   the loader advertises — the offset in `BootInfo` is a promise, and the
+//!   boot page tables now keep it. Both maps share one set of page tables.
 //! * the kernel higher-half window at `0xFFFFFFFF80000000` mapping physical
 //!   `0..16 MiB`, which is where the kernel ELF is linked.
 //!
@@ -27,6 +31,8 @@ const IDENT_PDPT_COUNT: usize = 8;
 const KERNEL_PD_COUNT: usize = 8;
 /// PML4 slot used by the kernel half.
 const KERNEL_PML4_SLOT: usize = 511;
+/// PML4 slot of `HHDM_BASE` (`0xFFFF_8000_0000_0000` => index 256).
+const HHDM_PML4_SLOT: usize = 256;
 /// PDPT slot for `0xFFFFFFFF80000000` (bits 39:30 of the virtual address).
 const KERNEL_PDPT_SLOT: usize = 510;
 /// Offset that turns a physical address into its kernel virtual address.
@@ -71,6 +77,12 @@ pub unsafe fn build(loader_base: u64, loader_size: u64) -> Result<u64, &'static 
         }
         pml4.0[0] = table_ptr(ident_pdpt) | FLAG_PRESENT | FLAG_WRITABLE;
 
+        // ---- higher-half direct map ---------------------------------------
+        // `BootInfo::hhdm_offset` tells the kernel that `virt = phys + HHDM_BASE`
+        // for every physical address it knows about. Sharing the identity-map
+        // page tables keeps the promise at no additional cost.
+        pml4.0[HHDM_PML4_SLOT] = table_ptr(ident_pdpt) | FLAG_PRESENT | FLAG_WRITABLE;
+
         // ---- kernel higher half -------------------------------------------
         let kernel_pdpt = &mut *core::ptr::addr_of_mut!(KERNEL_PDPT);
         let kernel_pd = &mut *core::ptr::addr_of_mut!(KERNEL_PD);
@@ -80,6 +92,11 @@ pub unsafe fn build(loader_base: u64, loader_size: u64) -> Result<u64, &'static 
         }
         kernel_pdpt.0[KERNEL_PDPT_SLOT] = table_ptr(kernel_pd) | FLAG_PRESENT | FLAG_WRITABLE;
         pml4.0[KERNEL_PML4_SLOT] = table_ptr(kernel_pdpt) | FLAG_PRESENT | FLAG_WRITABLE;
+
+        // ---- sanity: the direct-map slot must match the advertised base -----
+        if HHDM_PML4_SLOT != ((aum_bootinfo::HHDM_BASE >> 39) & 0x1FF) as usize {
+            return Err("HHDM_BASE does not sit in the mapped PML4 slot");
+        }
 
         // ---- sanity: the loader must survive the CR3 switch ---------------
         const IDENT_LIMIT: u64 = (IDENT_PDPT_COUNT as u64) * 1024 * 1024 * 1024;

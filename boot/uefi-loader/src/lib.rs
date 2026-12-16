@@ -217,8 +217,12 @@ unsafe fn run(image_handle: Handle, st: *mut SystemTable) -> Status {
         core::ptr::addr_of!(MEMORY_MAP_BUFFER).cast::<u8>(),
         map_size,
         desc_size,
-        kernel.phys_low,
-        kernel.phys_high,
+        // The kernel image is reserved page-aligned: the handoff contract says
+        // every region is a whole number of 4 KiB pages, and rounding here keeps
+        // the frame allocator from ever seeing a partial page it cannot reason
+        // about (the loader previously handed over a length ending in 0x110).
+        kernel.phys_low & !(paging::PAGE_SIZE as u64 - 1),
+        (kernel.phys_high + paging::PAGE_SIZE as u64 - 1) & !(paging::PAGE_SIZE as u64 - 1),
     );
     lprintln!("[loader] handoff memory map: {region_count} regions");
 
@@ -234,8 +238,10 @@ unsafe fn run(image_handle: Handle, st: *mut SystemTable) -> Status {
         info.framebuffer = framebuffer;
         info.memory_map = MemoryMapInfo { regions: regions_ptr, count: region_count as u64 };
         info.rsdp = rsdp;
-        info.kernel_phys_base = kernel.phys_low;
-        info.kernel_size = kernel.phys_high - kernel.phys_low;
+        info.kernel_phys_base = kernel.phys_low & !(paging::PAGE_SIZE as u64 - 1);
+        info.kernel_size = ((kernel.phys_high + paging::PAGE_SIZE as u64 - 1)
+            & !(paging::PAGE_SIZE as u64 - 1))
+            - info.kernel_phys_base;
         info.hhdm_offset = HHDM_BASE;
         info.stack_top = stack_top;
         info.tsc_at_entry = read_tsc();
