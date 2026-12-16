@@ -17,6 +17,9 @@ pub const BOOTINFO_MAGIC: u64 = 0x4F4F_4253_4F4D_5541;
 /// Current boot ABI version. Bumped on any layout or semantic change.
 pub const BOOTINFO_VERSION: u32 = 1;
 
+/// Page size assumed by the page tables and the frame allocator.
+pub const PAGE_SIZE: u64 = 4096;
+
 /// Pixel format of the linear framebuffer.
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,8 +71,35 @@ impl FramebufferInfo {
     };
 
     /// True when the loader handed over a usable framebuffer.
+    ///
+    /// The check is deliberately conservative: a descriptor that passes must be
+    /// safe to write through, so the total span has to be computable without
+    /// overflow and small enough to be a real scanout buffer.
     pub const fn is_valid(&self) -> bool {
-        self.address != 0 && self.width != 0 && self.height != 0 && self.stride >= self.width && self.bpp == 32
+        if self.address == 0 || self.width == 0 || self.height == 0 || self.bpp != 32 {
+            return false;
+        }
+        if self.stride < self.width {
+            return false;
+        }
+        // `stride * height` must stay in range and describe a plausible buffer
+        // (a display larger than 32 megapixels does not exist).
+        match (self.stride as u64).checked_mul(self.height as u64) {
+            Some(words) => words <= MAX_FRAMEBUFFER_WORDS,
+            None => false,
+        }
+    }
+
+    /// Total bytes spanned by the scanout buffer, or `None` when the descriptor
+    /// is not usable (see [`is_valid`](Self::is_valid)).
+    pub const fn byte_span(&self) -> Option<u64> {
+        if !self.is_valid() {
+            return None;
+        }
+        match ((self.stride as u64) * (self.height as u64)).checked_mul(4) {
+            Some(bytes) => Some(bytes),
+            None => None,
+        }
     }
 }
 
@@ -107,10 +137,34 @@ pub struct MemoryRegion {
 }
 
 impl MemoryRegion {
+    /// Exclusive end address, or `None` when `phys + len` would wrap.
+    pub const fn checked_end(&self) -> Option<u64> {
+        self.phys.checked_add(self.len)
+    }
+
+    /// Exclusive end address. Saturates instead of wrapping; prefer
+    /// [`checked_end`](Self::checked_end) when validating untrusted input.
     pub const fn end(&self) -> u64 {
-        self.phys + self.len
+        match self.checked_end() {
+            Some(end) => end,
+            None => u64::MAX,
+        }
+    }
+
+    /// True when the region is 4 KiB aligned in both base and length, which the
+    /// frame allocator requires.
+    pub const fn is_page_aligned(&self) -> bool {
+        self.phys % PAGE_SIZE == 0 && self.len % PAGE_SIZE == 0
     }
 }
+
+/// Upper bound on the number of regions the kernel will consume. Firmware
+/// reports tens of regions, not thousands; the bound exists so that a corrupt or
+/// hostile `count` cannot turn into an out-of-bounds slice walk.
+pub const MAX_REGIONS: u64 = 256;
+
+/// Largest framebuffer the kernel will accept, in 32-bit words (32 Mpx).
+pub const MAX_FRAMEBUFFER_WORDS: u64 = 32 * 1024 * 1024;
 
 /// Pointer to the loader-built normalised memory map. The region array lives in
 /// memory the loader guarantees to keep mapped and untouched after handoff.
@@ -132,11 +186,33 @@ impl MemoryMapInfo {
     /// # Safety
     /// `regions` must point to at least `count` valid `MemoryRegion` values.
     pub unsafe fn as_slice<'a>(&self) -> &'a [MemoryRegion] {
-        if self.regions == 0 || self.count == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(self.regions as *const MemoryRegion, self.count as usize)
+        match unsafe { self.checked_slice() } {
+            Some(slice) => slice,
+            None => &[],
         }
+    }
+
+    /// Borrow the region array after bounding `count` and the pointer.
+    ///
+    /// Returns `None` when the descriptor cannot describe a real array: null or
+    /// misaligned pointer, zero count, or a count above [`MAX_REGIONS`]. This is
+    /// the entry point untrusted boot data should use.
+    ///
+    /// # Safety
+    /// When `Some` is returned, `regions` must point to at least `count` valid
+    /// `MemoryRegion` values.
+    pub unsafe fn checked_slice<'a>(&self) -> Option<&'a [MemoryRegion]> {
+        const ALIGN: u64 = core::mem::align_of::<MemoryRegion>() as u64;
+        if self.regions == 0 || self.count == 0 || self.count > MAX_REGIONS {
+            return None;
+        }
+        if self.regions % ALIGN != 0 {
+            return None;
+        }
+        // SAFETY: caller guarantees the array described by the bounds above.
+        Some(unsafe {
+            core::slice::from_raw_parts(self.regions as *const MemoryRegion, self.count as usize)
+        })
     }
 }
 
@@ -184,7 +260,10 @@ impl BootInfo {
     /// True when the structure carries the correct magic and a size the kernel
     /// can trust.
     pub const fn is_valid(&self) -> bool {
-        self.magic == BOOTINFO_MAGIC && self.size as usize >= core::mem::size_of::<BootInfo>()
+        self.magic == BOOTINFO_MAGIC
+            && self.size as usize >= core::mem::size_of::<BootInfo>()
+            // A sane structure is a page or two, never megabytes.
+            && (self.size as usize) <= 16 * 1024
     }
 }
 
@@ -193,3 +272,122 @@ pub const KERNEL_VIRT_BASE: u64 = 0xFFFF_FFFF_8000_0000;
 
 /// Direct-map ("higher half direct map") base: `virt = phys + HHDM_BASE`.
 pub const HHDM_BASE: u64 = 0xFFFF_8000_0000_0000;
+
+#[cfg(test)]
+mod tests {
+    //! Host-side tests for the boot contract. These cover the "loader lied" and
+    //! "loader was corrupted" cases that the kernel must survive without walking
+    //! off the end of mapped memory.
+    use super::*;
+
+    fn region(phys: u64, len: u64, kind: RegionKind) -> MemoryRegion {
+        MemoryRegion { phys, len, kind: kind as u32, _pad: 0 }
+    }
+
+    #[test]
+    fn framebuffer_accepts_a_typical_gop_descriptor() {
+        let info = FramebufferInfo {
+            address: 0x8000_0000,
+            width: 1280,
+            height: 800,
+            stride: 1280,
+            bpp: 32,
+            format: PixelFormat::Rgb as u32,
+            red_mask: 0x00FF_0000,
+            green_mask: 0x0000_FF00,
+            blue_mask: 0x0000_00FF,
+        };
+        assert!(info.is_valid());
+        assert_eq!(info.byte_span(), Some(1280 * 800 * 4));
+    }
+
+    #[test]
+    fn framebuffer_rejects_impossible_geometry() {
+        let mut info = FramebufferInfo {
+            address: 0x1000,
+            width: 1920,
+            height: 1080,
+            stride: 1920,
+            bpp: 32,
+            format: PixelFormat::Rgb as u32,
+            red_mask: 0xFF_0000,
+            green_mask: 0xFF00,
+            blue_mask: 0xFF,
+        };
+        assert!(info.is_valid());
+
+        let mut narrow = info;
+        narrow.stride = 100; // narrower than the visible width
+        assert!(!narrow.is_valid());
+
+        let mut huge = info;
+        huge.height = u32::MAX; // stride * height would overflow
+        assert!(!huge.is_valid());
+        assert_eq!(huge.byte_span(), None);
+
+        let mut wrong_depth = info;
+        wrong_depth.bpp = 24;
+        assert!(!wrong_depth.is_valid());
+
+        info.address = 0;
+        assert!(!info.is_valid());
+    }
+
+    #[test]
+    fn memory_region_end_does_not_wrap() {
+        let ok = region(0x1000, 0x2000, RegionKind::Usable);
+        assert_eq!(ok.checked_end(), Some(0x3000));
+        assert_eq!(ok.end(), 0x3000);
+        assert!(ok.is_page_aligned());
+
+        let wrapping = region(u64::MAX - 0x10, 0x1000, RegionKind::Usable);
+        assert_eq!(wrapping.checked_end(), None);
+        assert_eq!(wrapping.end(), u64::MAX);
+
+        let unaligned = region(0x1001, 0x2000, RegionKind::Usable);
+        assert!(!unaligned.is_page_aligned());
+    }
+
+    #[test]
+    fn region_array_is_rejected_when_the_count_is_hostile() {
+        let storage = [region(0, 0x1000, RegionKind::Usable); 4];
+        let ptr = storage.as_ptr() as u64;
+
+        let good = MemoryMapInfo { regions: ptr, count: 4 };
+        // SAFETY: the pointer really does describe four regions.
+        assert_eq!(unsafe { good.checked_slice() }.map(|s| s.len()), Some(4));
+
+        let too_many = MemoryMapInfo { regions: ptr, count: MAX_REGIONS + 1 };
+        // SAFETY: never actually dereferenced - the bound rejects it first.
+        assert!(unsafe { too_many.checked_slice() }.is_none());
+        // SAFETY: as above; `as_slice` degrades to empty instead of walking.
+        assert!(unsafe { too_many.as_slice() }.is_empty());
+
+        let null = MemoryMapInfo { regions: 0, count: 4 };
+        // SAFETY: null is rejected before any dereference.
+        assert!(unsafe { null.checked_slice() }.is_none());
+
+        let misaligned = MemoryMapInfo { regions: ptr + 1, count: 4 };
+        // SAFETY: rejected on alignment before any dereference.
+        assert!(unsafe { misaligned.checked_slice() }.is_none());
+
+        let exhausted = MemoryMapInfo { regions: ptr, count: u64::MAX };
+        // SAFETY: rejected by MAX_REGIONS; this is the case that used to build a
+        // 2^64-element slice.
+        assert!(unsafe { exhausted.checked_slice() }.is_none());
+    }
+
+    #[test]
+    fn bootinfo_validation_bounds_the_declared_size() {
+        let mut info = BootInfo::empty();
+        assert!(!info.is_valid()); // magic not set yet
+        info.magic = BOOTINFO_MAGIC;
+        assert!(info.is_valid());
+
+        info.size = (core::mem::size_of::<BootInfo>() - 1) as u32;
+        assert!(!info.is_valid(), "size smaller than the structure must fail");
+
+        info.size = 1024 * 1024;
+        assert!(!info.is_valid(), "a megabyte-sized BootInfo is nonsense");
+    }
+}

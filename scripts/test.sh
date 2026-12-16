@@ -80,6 +80,12 @@ test_unit_mem() {
 }
 run_test "unit/mem-allocator" test_unit_mem
 
+# 2c. host unit tests for the boot ABI (bounds on untrusted loader data)
+test_unit_bootinfo() {
+  ( cd "$ROOT" && cargo test --quiet -p aum-bootinfo --lib 2>&1 | grep -q "test result: ok" )
+}
+run_test "unit/boot-contract" test_unit_bootinfo
+
 # 3. boot + 4. serial markers
 boot_and_check() {
   "$ROOT/scripts/run-qemu.sh" --timeout 25 --screenshot >/dev/null 2>&1 || return 1
