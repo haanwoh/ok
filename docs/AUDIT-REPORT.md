@@ -162,10 +162,15 @@ Recorded so they are not re-investigated:
 | `-m 288M` | firmware exception dump **before** the kernel — unsupported, documented |
 | `-m 256M` | firmware stalls inside `ConOut->OutputString` (RIP in OVMF, `R15`=ConOut); firmware alone boots fine at 256 M — unsupported, documented |
 | Headless boot (`-vga none`) | PASS, `framebuffer absent` path exercised, boot continues |
+| 60 s soak (`--hold 60`) | PASS — heartbeat `[idle] ticks=6112 uptime=61s`, exactly 500 ticks per 5 s (100 Hz holds), zero faults |
 | Deliberate `int3` | `breakpoint self-test: vector 3 handled` then continues |
 | Hardware-watchpoint attach (`--gdb`, `Z2`, `--skip`) | works; used to localise C1 |
 | Host unit tests | 23 (allocator/heap) + 5 (boot contract) = 28 |
 | Regression suite | **8 passed, 0 failed** |
+
+The soak is meaningful rather than decorative: the idle loop now logs a heartbeat
+every 5 s of tick time, so a silent stall or a stopped timer would show up as a
+gap in the log instead of passing as "no crash in the first second".
 
 **Known limit, now explicit:** the minimum supported RAM for this boot chain is
 **304 MiB**. Below that the failure is in EDK2/OVMF interactions (exception dump

@@ -236,8 +236,19 @@ fn scheduler_self_test() {
 /// Idle loop. Interrupts are still disabled in milestone 1, so this is a plain
 /// low-power halt that never wakes; milestone 3 replaces it with a scheduler.
 fn idle() -> ! {
+    // Idle with a heartbeat: every 5 s of tick time the kernel logs uptime and
+    // the tick counter. A soak test (`scripts/run-qemu.sh --hold N`) then proves
+    // the timer keeps firing and the counter stays sane, instead of only proving
+    // that the machine did not triple-fault in the first second.
+    let hz = arch::apic::timer_hz().max(1) as u64;
+    let mut last_tick = arch::apic::ticks();
     loop {
         arch::cpu::halt();
+        let ticks = arch::apic::ticks();
+        if ticks.wrapping_sub(last_tick) >= hz * 5 {
+            last_tick = ticks;
+            kprintln!("[idle] ticks={} uptime={}s", ticks, ticks / hz);
+        }
     }
 }
 

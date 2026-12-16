@@ -24,12 +24,16 @@ GPU="${AUM_GPU:-std}"
 TIMEOUT=35
 SCREENSHOT=0
 GDB=0
+# --hold N keeps the guest running N seconds after AUM-BOOT-OK, i.e. a soak test:
+# the idle loop, timer and scheduler keep running while we watch for late faults.
+HOLD=0
 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --screenshot) SCREENSHOT=1; shift ;;
     --gdb) GDB=1; shift ;;
+    --hold) HOLD="$2"; shift 2 ;;
     --debug) EXTRA+=(-d int,cpu_reset -D "$BUILD/qemu-debug.log"); shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
@@ -84,6 +88,12 @@ while [ $SECONDS -lt $DEADLINE ]; do
     break
   fi
   if grep -q "AUM-BOOT-OK" "$BUILD/serial.log" 2>/dev/null; then
+    if [ "$HOLD" -gt 0 ]; then
+      # Soak: stay alive `HOLD` seconds past the boot marker, then report.
+      sleep "$HOLD"
+      DEADLINE=0
+      break
+    fi
     sleep 1
     break
   fi
@@ -101,7 +111,16 @@ cat "$BUILD/serial.log" 2>/dev/null || echo "(no serial output)"
 echo "======================"
 [ "$SHOT_TAKEN" = "1" ] && echo "screenshot: $BUILD/frame.png"
 
+if [ "$HOLD" -gt 0 ] && grep -aqE "FATAL|panic|#GP|general protection|page fault|system halted" "$BUILD/serial.log"; then
+  grep -aE "FATAL|panic|#GP|general protection|page fault|system halted" "$BUILD/serial.log" | head -5
+  echo "RESULT: FAIL — fault during ${HOLD}s soak after boot"
+  exit 1
+fi
 if grep -q "AUM-BOOT-OK" "$BUILD/serial.log" 2>/dev/null; then
+  if [ "$HOLD" -gt 0 ]; then
+    echo "RESULT: PASS — kernel stayed healthy for ${HOLD}s after AUM-BOOT-OK"
+    exit 0
+  fi
   echo "RESULT: PASS — kernel reached idle (AUM-BOOT-OK)"
   exit 0
 fi

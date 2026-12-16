@@ -38,16 +38,19 @@ the untrusted-input paths bounded. Full write-up: `docs/AUDIT-REPORT.md`.
   `--skip`; `scripts/run-qemu.sh --gdb` to attach. This is what localised the
   CPUID bug (the watchpoint never fired on a *write*).
 * `scripts/run-qemu.sh`: `AUM_GPU=none` boots headless so the no-framebuffer path
-  is exercised, and `AUM_MEMORY` is documented as a test axis.
+  is exercised, `AUM_MEMORY` is documented as a test axis, and `--hold N` runs a
+  soak test (guest stays up N seconds past `AUM-BOOT-OK`, fails on any late fault).
+* Idle heartbeat: every 5 s of tick time the kernel logs `[idle] ticks=N uptime=Ns`,
+  so a stopped timer or a stall is visible instead of silent.
 * Five host-side boot-contract tests (`unit/boot-contract`), bringing the suite to
   8 checks / 28 unit tests.
 
 ### Verified
 
 Memory sweep 304 MiB – 3 GiB (PASS at every size), headless boot, `int3` fault
-path, watchpoint attach, `scripts/test.sh` 8/8. Below 304 MiB the firmware fails
-first (288 MiB exception dump, 256 MiB console stall) — documented as an explicit
-support boundary (`KNOWN_ISSUES` #11).
+path, watchpoint attach, 60 s soak with a 100 Hz heartbeat, `scripts/test.sh` 8/8.
+Below 304 MiB the firmware fails first (288 MiB exception dump, 256 MiB console
+stall) — documented as an explicit support boundary (`KNOWN_ISSUES` #11).
 
 ## [0.0.4] — 2026-12-15 — "threads"
 
