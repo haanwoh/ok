@@ -18,21 +18,23 @@ impl Cpuid {
     /// `CPUID` is available on every x86-64 CPU, but some leaves fault when
     /// given unsupported subleaves; callers must check feature bits first.
     pub unsafe fn get(leaf: u32, subleaf: u32) -> Self {
-        let (eax, ebx, ecx, edx): (u32, u32, u32, u32);
-        // SAFETY: see above.
-        unsafe {
-            asm!(
-                "mov {tmp:e}, ebx",
-                "cpuid",
-                "xchg {tmp:e}, ebx",
-                tmp = out(reg) ebx,
-                inout("eax") leaf => eax,
-                inout("ecx") subleaf => ecx,
-                out("edx") edx,
-                options(nomem, nostack, preserves_flags),
-            );
-        }
-        Self { eax, ebx, ecx, edx }
+        // CPUID clobbers RBX, which is callee-saved on x86-64. The classic
+        // hand-written workaround (save RBX into a spare register, `xchg` it
+        // back) is only correct if the compiler does not allocate *that* spare
+        // register to be RBX itself — LLVM is free to do so, and it silently
+        // destroyed RBX in exactly that case (a real, layout-dependent
+        // corruption bug found by a hardware watchpoint session).
+        //
+        // The compiler intrinsics implement the dance correctly and are the
+        // supported way to reach CPUID from Rust.
+        // The intrinsics are safe on this target: CPUID does not access memory
+        // and every leaf we query is available on x86-64.
+        let r = if subleaf == 0 {
+            core::arch::x86_64::__cpuid(leaf)
+        } else {
+            core::arch::x86_64::__cpuid_count(leaf, subleaf)
+        };
+        Self { eax: r.eax, ebx: r.ebx, ecx: r.ecx, edx: r.edx }
     }
 
     /// Interpret the 12-byte vendor string (EBX, EDX, ECX order).
