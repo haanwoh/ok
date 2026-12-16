@@ -17,6 +17,7 @@
 pub mod kheap;
 
 use core::ptr::addr_of_mut;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use aum_mem::{FrameAllocator, FreeError, Stats, PAGE_SIZE};
 use aum_bootinfo::{MemoryRegion, RegionKind};
@@ -82,6 +83,11 @@ pub unsafe fn init(handoff: &Handoff) -> Summary {
     // Everything below is already reserved by construction (default-deny), but
     // reserving explicitly documents the invariant and protects against a
     // firmware map that claims our own image as usable.
+    // The first frame is never allocatable. It holds the real-mode IVT/BDA that
+    // firmware may still touch, and "address zero" is a terrible value to see
+    // returning from an allocator (it is indistinguishable from a sentinel).
+    alloc.mark_used(0, PAGE_SIZE as u64);
+
     let kernel = handoff.kernel_phys;
     let kernel_len = handoff.kernel_size;
     alloc.mark_used(kernel, kernel_len);
@@ -98,17 +104,35 @@ pub unsafe fn init(handoff: &Handoff) -> Summary {
     Summary { stats, skipped_bytes, usable_regions }
 }
 
-/// Access the boot allocator. Panics if called before [`init`].
+/// Serialises frame-allocator access once tasks exist.
+static LOCKED: AtomicBool = AtomicBool::new(false);
+
+/// Access the boot allocator. Halts the machine if called before [`init`].
+///
+/// Interrupts are masked across the critical section (the saved flag state is
+/// restored afterwards) so an interrupt handler cannot interleave with an
+/// allocation, and a task cannot be switched out mid-update. Tasks are
+/// cooperative today, but the lock keeps the invariant local instead of relying
+/// on that.
 fn with_allocator<R>(f: impl FnOnce(&mut FrameAllocator<'static>) -> R) -> R {
-    // SAFETY: single CPU, interrupts off during early boot; callers never hold a
-    // reference across a context switch (there is no scheduler yet). The
-    // scheduler milestone replaces this with a spin lock.
+    // SAFETY: single CPU; the lock plus masked interrupts make the section atomic
+    // with respect to both interrupt handlers and task switches.
     unsafe {
+        let was_enabled = crate::arch::interrupt::disable_save();
+        while LOCKED.swap(true, Ordering::Acquire) {
+            core::hint::spin_loop();
+        }
         let slot = addr_of_mut!(ALLOCATOR);
-        match &mut *slot {
-            Some(alloc) => f(alloc),
+        let result = match &mut *slot {
+            Some(alloc) => Some(f(alloc)),
+            None => None,
+        };
+        LOCKED.store(false, Ordering::Release);
+        crate::arch::interrupt::restore(was_enabled);
+        match result {
+            Some(value) => value,
             None => {
-                kprintln!("[mem] FATAL: frame allocator used before init");
+                crate::kprintln!("[mem] FATAL: frame allocator used before init");
                 crate::klog::flush();
                 crate::arch::cpu::park()
             }
@@ -129,6 +153,16 @@ pub fn alloc_contiguous(count: usize) -> Option<u64> {
 /// Release a frame previously returned by [`alloc_frame`] / [`alloc_contiguous`].
 pub fn free_frame(phys: u64) -> Result<(), FreeError> {
     with_allocator(|alloc| alloc.free(phys))
+}
+
+/// Release `count` contiguous frames starting at `phys`, as returned by
+/// [`alloc_contiguous`]. Partial failure is possible but reported: the frames
+/// released before the error stay released.
+pub fn free_contiguous(phys: u64, count: usize) -> Result<(), FreeError> {
+    for i in 0..count {
+        free_frame(phys + (i as u64) * PAGE_SIZE as u64)?;
+    }
+    Ok(())
 }
 
 /// Current statistics.

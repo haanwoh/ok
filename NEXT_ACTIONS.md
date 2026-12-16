@@ -48,7 +48,7 @@ is interrupt-safe.
 Follow-ups (not done): parse the MADT for the real APIC base/IOAPIC instead of
 assuming `0xFEE0_0000`; enable the IOAPIC; x2APIC/TSC-deadline where available.
 
-## 4. P7 — scheduler — **cooperative done 2026-12-15, preemption next**
+## 4. P7 — scheduler — **cooperative + reaping done, preemption next**
 
 Verified: 3 workers, 606 switches, 600 work units, 12 ticks elapsed during the
 run, per-task 16 KiB stacks from the frame allocator.

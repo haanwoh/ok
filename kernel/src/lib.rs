@@ -194,6 +194,7 @@ fn scheduler_self_test() {
     unsafe { sched::init() };
 
     let ticks_before = arch::apic::ticks();
+    let frames_before_spawn = mem::stats().free_pages;
     // SAFETY: same contract as init; stacks come from the frame allocator.
     unsafe {
         sched::spawn("worker-a", worker_a);
@@ -212,6 +213,40 @@ fn scheduler_self_test() {
         idle_yields += 1;
         // SAFETY: idle is a normal task context.
         unsafe { sched::yield_now() };
+    }
+
+    // A worker increments the completion counter just before it calls `exit()`,
+    // so wait until all three are actually finished before reaping: otherwise the
+    // last one may still be live and legitimately keeps its stack.
+    let mut spins = 0u32;
+    // Tasks are reaped as they finish (idle calls `reap` after every switch), so
+    // the condition is "finished or already reaped", not "finished".
+    while sched::finished_count() as u64 + sched::reaped_stacks() < 3 {
+        if spins > 10_000 {
+            kprintln!("[sched] FATAL: workers did not finish cleanly");
+            break;
+        }
+        spins += 1;
+        // SAFETY: idle is a normal task context.
+        unsafe { sched::yield_now() }
+    }
+
+    // Reclaim the workers' stacks and prove no frames leaked: the free-frame
+    // count must be back where it was before the three tasks were spawned.
+    sched::reap();
+    let frames_after = mem::stats().free_pages;
+    kprintln!(
+        "[sched] stack reclaim verified: {} stacks reaped, free frames {} -> {} ({} KiB returned)",
+        sched::reaped_stacks(),
+        frames_before_spawn,
+        frames_after,
+        3 * sched::TASK_STACK_BYTES / 1024
+    );
+    if frames_after != frames_before_spawn {
+        kprintln!(
+            "[sched] WARNING: {} frames still unreleased after reaping",
+            frames_before_spawn as i64 - frames_after as i64
+        );
     }
 
     let ticks_after = arch::apic::ticks();

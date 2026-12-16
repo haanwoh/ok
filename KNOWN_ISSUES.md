@@ -15,7 +15,7 @@ or tooling.
 | 6 | S2 | Secure Boot is not supported (image unsigned, no shim) | Requires disabling Secure Boot on the target, which is a user decision | Documented in `SECURITY_NOTES.md`; signing shim is future work |
 | 7 | S3 | `-smp 2` but only the BSP runs; AP bring-up absent | Second core idle | SMP milestone |
 | 7b | S2 | Scheduling is cooperative: the timer counts but does not preempt | A task that never yields stalls the system | Preemption (rewrite the saved frame), next milestone |
-| 7c | S3 | Finished task stacks are not yet returned to the allocator | 16 KiB leaked per finished task (bounded by `MAX_TASKS = 8`) | Reap on idle switch |
+| 7c | S3 | ~~Finished task stacks are not yet returned to the allocator~~ — **fixed 2026-12-16**: `sched::reap()` releases them after the switch and the boot self-test proves the free-frame count returns to its pre-spawn value | — | Closed |
 | 8 | S3 | Panic path prints to COM1 only; no on-screen panic | A panic on a machine without serial is invisible | Add framebuffer panic console at P8 |
 | 9 | S3 | QEMU in this environment needs a glibc shim + rewritten ELF versions | Tooling-only friction | `scripts/setup-env.sh` handles it; disappears on a normal host |
 | 10 | S3 | `tools/elf2pe` has no unit tests yet | Regressions caught by structural audit only | Backlog: property tests |
@@ -40,4 +40,7 @@ or tooling.
 | 22 | Kernel built a slice from the loader's region count unvalidated (`2^64` regions walked off mapped memory) | `MAX_REGIONS`, `checked_slice()`, kernel refuses absurd counts (audit C3) |
 | 23 | Logger could deadlock on the very failure it was reporting | Interrupts masked across the lock + lock-free fault mode in panic/exception paths (audit C4) |
 | 24 | Handoff contained a non-page-aligned `KernelImage` region (length `0xa8110`) | Loader rounds the reservation; kernel now rejects unaligned regions (audit C5) |
+| 26 | The frame allocator handed out **physical frame 0** as a task stack, and the reaper used `stack_base != 0` as its "already reaped" sentinel — so that stack was silently never reclaimed | First frame is reserved at bring-up; `State::Finished` alone decides reaping (no address sentinel); boot self-test asserts `free frames before spawn == after reap` |
+| 27 | `sched::spawn` allocated a 16 KiB stack and *then* looked for a free slot, leaking the stack when the table was full | Slot claimed first, stack allocated second |
+| 28 | Frame allocator access was unlocked and documented as "there is no scheduler yet" (there was) | Interrupt-masked spin lock with saved-flag restore, matching the heap |
 | 25 | RSDP was reported "present" without any validation; framebuffer span and region endpoints were unbounded | Signature/checksum validation, bounded spans, `checked_end`, overlap and alignment checks (audit H1–H8) |

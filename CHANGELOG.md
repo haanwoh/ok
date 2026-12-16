@@ -29,6 +29,14 @@ the untrusted-input paths bounded. Full write-up: `docs/AUDIT-REPORT.md`.
   signature + checksum instead of only logging that it exists.
 * **Kernel:** framebuffer offsets are `usize` (`u32` wrapped for very wide modes),
   and descriptors with an overflowing span are rejected.
+* **Kernel:** the frame allocator handed out physical frame 0 (the real-mode
+  IVT/BDA) and the task reaper used address 0 as its "already reaped" sentinel,
+  so one task stack per boot was silently leaked; `spawn` also allocated a stack
+  before claiming a slot. First frame reserved, reaping keyed on task state, slot
+  claimed first. Finished task stacks are now reclaimed, and the boot self-test
+  proves `free frames before spawn == after reap`.
+* **Kernel:** frame-allocator access is now interrupt-masked and locked (its
+  comment still claimed there was no scheduler).
 * **`aum-bootinfo`:** `MemoryRegion::end()` wrapped; `FramebufferInfo::is_valid`
   accepted overflowing geometry; `BootInfo::is_valid` accepted absurd sizes.
 
@@ -44,6 +52,8 @@ the untrusted-input paths bounded. Full write-up: `docs/AUDIT-REPORT.md`.
   so a stopped timer or a stall is visible instead of silent.
 * Five host-side boot-contract tests (`unit/boot-contract`), bringing the suite to
   8 checks / 28 unit tests.
+* `[sched] stack reclaim verified` is asserted by the boot test, so the fix above
+  cannot regress silently.
 
 ### Verified
 

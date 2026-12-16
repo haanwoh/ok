@@ -61,6 +61,9 @@ static mut INITIALISED: bool = false;
 /// Total context switches performed (also used by the boot self-test).
 static SWITCHES: AtomicU64 = AtomicU64::new(0);
 
+/// Task stacks reclaimed by [`reap`].
+static REAPED: AtomicU64 = AtomicU64::new(0);
+
 /// Snapshot for logging and tests.
 #[derive(Debug, Clone, Copy)]
 pub struct Stats {
@@ -102,6 +105,12 @@ pub unsafe fn init() -> bool {
 /// Scheduler state is mutated; must be called with interrupts disabled and after
 /// [`init`].
 pub unsafe fn spawn(name: &'static str, entry: extern "C" fn()) -> Option<usize> {
+    // Claim the slot *before* allocating: if the table is full we must not leak a
+    // freshly allocated stack (the previous order did).
+    let slot = unsafe {
+        let tasks = &*addr_of_mut!(TASKS);
+        tasks.iter().position(|t| t.state == State::Free)?
+    };
     let frames = TASK_STACK_BYTES / PAGE_SIZE as usize;
     let stack = mem::alloc_contiguous(frames)?;
     // SAFETY: the frames are exclusively owned by this task; the identity map
@@ -112,7 +121,6 @@ pub unsafe fn spawn(name: &'static str, entry: extern "C" fn()) -> Option<usize>
     // SAFETY: single-threaded mutation under the caller's interrupt contract.
     unsafe {
         let tasks = &mut *addr_of_mut!(TASKS);
-        let slot = tasks.iter().position(|t| t.state == State::Free)?;
         tasks[slot] = Task {
             rsp,
             stack_base: stack,
@@ -210,6 +218,67 @@ pub unsafe fn yield_now() {
         context::switch(from_rsp, &to_rsp);
         interrupt::restore(was_enabled);
     }
+    // We are on this task's stack again: any task that finished while we were
+    // switched out can now have its stack released safely.
+    reap();
+}
+
+/// Number of tasks that have finished and not yet been reaped.
+pub fn finished_count() -> usize {
+    // SAFETY: read-only snapshot of scheduler state; a torn read cannot happen for
+    // a byte-sized state field.
+    unsafe {
+        let table = &*addr_of_mut!(TASKS);
+        table.iter().filter(|t| t.state == State::Finished).count()
+    }
+}
+
+/// Total task stacks returned to the frame allocator since boot.
+pub fn reaped_stacks() -> u64 {
+    REAPED.load(Ordering::Relaxed)
+}
+
+/// Return the stacks of finished tasks to the frame allocator.
+///
+/// Called from the *next* task's context (never from the task being reaped), so
+/// the memory being freed is not the memory currently being executed on.
+/// Returns the number of stacks reclaimed.
+pub fn reap() -> usize {
+    let mut reaped = 0;
+    // SAFETY: single CPU; interrupts are masked around the table mutation and
+    // every stack freed here belongs to a task that can never run again.
+    unsafe {
+        let was_enabled = interrupt::disable_save();
+        let table = &mut *addr_of_mut!(TASKS);
+        for task in table.iter_mut() {
+            // `State::Finished` is the only thing that says "this stack is
+            // outstanding"; the address itself is never used as a sentinel (a
+            // legitimate stack can be based at a low address, and the allocator
+            // once handed out frame 0).
+            if task.state == State::Finished {
+                let frames = TASK_STACK_BYTES / PAGE_SIZE as usize;
+                match mem::free_contiguous(task.stack_base, frames) {
+                    Ok(()) => {
+                        task.stack_base = 0;
+                        task.state = State::Free;
+                        reaped += 1;
+                        REAPED.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(err) => {
+                        // Loud, because a failure here is a leak that will never be
+                        // reclaimed: the task is already Finished and unreapable.
+                        crate::kprintln!(
+                            "[sched] WARNING: could not release task stack {:#x}: {:?}",
+                            task.stack_base,
+                            err
+                        );
+                    }
+                }
+            }
+        }
+        interrupt::restore(was_enabled);
+    }
+    reaped
 }
 
 /// Mark the calling task as finished and switch away for the last time.

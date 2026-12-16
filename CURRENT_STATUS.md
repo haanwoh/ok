@@ -113,7 +113,7 @@ anti-aliased distance-field rasteriser inside the kernel.
 | Virtual memory / paging | 2 | loader builds identity + 8 GiB direct map + kernel window; kernel still does not own CR3 |
 | Local APIC + timer | 6 | calibrated against the PIT, 100 Hz, self-tested |
 | Interrupt delivery (`sti`) | 6 | shared stub/dispatcher path, EOI, RFLAGS save/restore |
-| Scheduler (cooperative) | 5 | round-robin, per-task stacks, verified self-test; no preemption |
+| Scheduler (cooperative) | 6 | round-robin, per-task stacks, verified self-test, finished stacks reclaimed with the free-frame count proven to return; no preemption |
 | Drivers (PCI/NVMe/USB/input) | 0 | not started |
 | Filesystem | 0 | ESP is read only by firmware and loader |
 | Userspace/syscalls | 0 | not started |

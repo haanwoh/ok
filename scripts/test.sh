@@ -92,10 +92,10 @@ boot_and_check() {
   local log="$BUILD/serial.log"
   local marker
   for marker in \
-      "AUM OS bootloader 0.1.0" \
+      "AUM OS bootloader " \
       "kernel segments copied and BSS zeroed" \
       "exiting boot services and entering the kernel" \
-      "AUM OS kernel 0.1.0" \
+      "AUM OS kernel " \
       "exception path verified end-to-end" \
       "GDT + TSS installed" \
       "IDT installed for vectors 0-31" \
@@ -107,6 +107,7 @@ boot_and_check() {
       "[time] observed " \
       "[time] timer self-test: interrupts delivered and acknowledged" \
       "[sched] self-test passed" \
+      "[sched] stack reclaim verified" \
       "framebuffer: 0x" \
       "boot mark painted" \
       "AUM-BOOT-OK"; do

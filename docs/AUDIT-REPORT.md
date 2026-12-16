@@ -134,6 +134,9 @@ The new kernel-side check caught it on the first boot after it was added:
 | H6 | Overlapping `Usable` regions accepted | same frame could be owned twice | O(n²) overlap check, fatal |
 | H7 | RSDP only *logged* as "present" | ACPI tables would be dereferenced unvalidated | signature + ACPI checksum verified |
 | H8 | `usable_bytes += len` | overflow | `saturating_add` |
+| H9 | Frame allocator handed out **physical frame 0** (real-mode IVT/BDA) and the task reaper used address `0` as its "already reaped" sentinel | one task stack silently leaked forever | first frame reserved at bring-up; reaping keyed on task state, never on an address |
+| H10 | `sched::spawn` allocated a 16 KiB stack *before* looking for a free slot; a full table leaked it | unbounded-ish leak per failed spawn | slot claimed first, stack second |
+| H11 | Frame-allocator access was unlocked, with a comment claiming "there is no scheduler yet" (there was) | a future preemption point would corrupt allocator state | interrupt-masked spin lock, saved flags restored, same discipline as the heap |
 
 Verified in QEMU: `[boot] ACPI RSDP at 0x3f77e014: signature and checksum valid
 (rev 2, 36 bytes)`.
@@ -157,6 +160,7 @@ Recorded so they are not re-investigated:
 
 | Scenario | Result |
 |---|---|
+| Task stack reclaim | `[sched] stack reclaim verified: 3 stacks reaped, free frames 246094 -> 246094` |
 | Default boot (`-m 1024M`) | PASS, 100 ticks, `AUM-BOOT-OK` |
 | RAM sweep 304 / 320 / 384 / 448 / 512 / 768 / 1024 / 2048 / 3072 MiB | PASS at every size (usable RAM reported correctly: 245 MiB … 3013 MiB) |
 | `-m 288M` | firmware exception dump **before** the kernel — unsupported, documented |
@@ -189,7 +193,7 @@ against Linux. Each score names its ceiling.
 | Boot chain & handoff ABI | **8.7** | validated end to end, versioned ABI, loader/kernel contract now enforced in code, direct map real | fixed 8 GiB maps, no kernel-owned CR3, no Secure Boot |
 | Memory management | **8.0** | two-bitmap allocator, 23 host tests, self-test at boot, interrupt-safe heap | no guard pages, no SMP, no reclaim, fixed 4 GiB tracking |
 | Interrupts & exceptions | **7.5** | GDT/TSS/IST, IDT for 0–31, APIC timer at 100 Hz, `int3` round-trip, fault-safe diagnostics | cooperative only, no IOAPIC/MADT, no SMP, no preemption |
-| Scheduling | **6.5** | context switch, 3 workers, 606 switches, self-test under interrupt load | no preemption → a spinning task stalls the box; stacks leak |
+| Scheduling | **7.0** | context switch, 3 workers, 606 switches, self-test under interrupt load, finished stacks now reclaimed and the free-frame count proven to return to its pre-spawn value | no preemption → a spinning task still stalls the box |
 | Diagnostics & observability | **9.0** | serial-first loader, fault mode, raw allocation-free path, RSDP/handoff/allocator evidence in every boot | no on-screen panic, no ring buffer, no timestamps |
 | Testing & verification | **8.5** | 8-check suite, 28 host tests, RAM sweep, headless path, watchpoint tooling, A/B proof discipline | no CI, no coverage, no fuzzing, single firmware |
 | Real-hardware readiness | **4.0** | QEMU-only, one firmware family, one fan-out | no Dell 5501 exists in this environment — see `KNOWN_ISSUES.md` #1 |

@@ -182,6 +182,7 @@ task's stack is not yet returned to the allocator), priority, CPU affinity, SMP.
 | ACPI RSDP validation | PASS | `signature and checksum valid (rev 2, 36 bytes)` |
 | Direct map validation | PASS | `direct map verified: phys 0x10032018 …` |
 | CPUID A/B regression | PASS | hand-written asm → FAIL (`2549861954686742 ticks`); intrinsic → PASS (`100 ticks`) |
+| Task stack reclaim | PASS | `[sched] stack reclaim verified: 3 stacks reaped, free frames 246094 -> 246094 (48 KiB returned)` |
 | 60 s soak (`--hold 60`) | PASS | `[idle] ticks=6112 uptime=61s`; heartbeat every 5 s shows exactly 500 ticks (100 Hz holds), no faults |
 
 **Not covered.** Preemption, SMP, physical hardware, stability beyond 60 s.
