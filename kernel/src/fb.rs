@@ -51,6 +51,9 @@ impl Framebuffer {
         if !info.is_valid() {
             return None;
         }
+        // `is_valid` guarantees the span is computable and bounded; recompute it
+        // so the pixel writers can rely on `stride >= width` and a real buffer.
+        info.byte_span()?;
         let shift_r = mask_shift(info.red_mask, 0x00FF_0000);
         let shift_g = mask_shift(info.green_mask, 0x0000_FF00);
         let shift_b = mask_shift(info.blue_mask, 0x0000_00FF);
@@ -93,7 +96,9 @@ impl Framebuffer {
         // SAFETY: bounds checked against width/height; `stride * height` words
         // were declared writable by the firmware descriptor.
         unsafe {
-            let offset = (y * self.stride + x) as usize;
+            // usize arithmetic: `y * stride + x` in u32 would wrap for very wide
+            // modes, turning a bounds-checked write into an OOB one.
+            let offset = y as usize * self.stride as usize + x as usize;
             core::ptr::write_volatile(self.base.add(offset), packed);
         }
     }
@@ -115,7 +120,9 @@ impl Framebuffer {
             return 0;
         }
         // SAFETY: bounds checked; read-only volatile access to scanout memory.
-        unsafe { core::ptr::read_volatile(self.base.add((y * self.stride + x) as usize)) }
+        unsafe {
+            core::ptr::read_volatile(self.base.add(y as usize * self.stride as usize + x as usize))
+        }
     }
 
     /// Fill a rectangle with a solid colour.
@@ -125,7 +132,7 @@ impl Framebuffer {
         let y_end = (y + h).min(self.height);
         let mut yy = y;
         while yy < y_end {
-            let row = (yy * self.stride) as usize;
+            let row = yy as usize * self.stride as usize;
             let mut xx = x;
             while xx < x_end {
                 // SAFETY: xx < width and yy < height guaranteed by the clamps.

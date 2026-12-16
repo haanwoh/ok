@@ -4,8 +4,10 @@
 //! magic-checked, size-checked, and the memory map is sanity-checked before any
 //! subsystem consumes it.
 
-use crate::{kprintln, fb};
-use aum_bootinfo::{BootInfo, FramebufferInfo, MemoryRegion, RegionKind};
+use crate::{fb, kprintln};
+use aum_bootinfo::{
+    BootInfo, FramebufferInfo, MemoryRegion, MemoryMapInfo, RegionKind, HHDM_BASE, MAX_REGIONS,
+};
 
 /// Outcome of the handoff validation.
 ///
@@ -61,36 +63,51 @@ pub unsafe fn validate(raw: *const BootInfo) -> Handoff {
         info.kernel_size / 1024,
         aum_bootinfo::KERNEL_VIRT_BASE
     );
-    kprintln!("[boot] direct map offset: {:#x}", info.hhdm_offset);
+    // The offset is a promise: `virt = phys + hhdm_offset` must work for every
+    // physical address the loader reported. Check it against the handoff block
+    // itself, which is mapped both ways during early boot.
+    if info.hhdm_offset != HHDM_BASE {
+        kprintln!(
+            "[boot] WARNING: unexpected direct-map offset {:#x} (expected {:#x})",
+            info.hhdm_offset,
+            HHDM_BASE
+        );
+    }
+    match verify_direct_map(raw, info.hhdm_offset) {
+        true => kprintln!(
+            "[boot] direct map verified: phys 0x{:x} readable through offset {:#x}",
+            raw as u64,
+            info.hhdm_offset
+        ),
+        false => kprintln!("[boot] WARNING: direct map is not usable; physical accesses limited to identity map"),
+    }
     if info.rsdp != 0 {
-        kprintln!("[boot] ACPI RSDP at {:#x}", info.rsdp);
+        match validate_rsdp(info.rsdp, info.hhdm_offset) {
+            Some((revision, length)) => kprintln!(
+                "[boot] ACPI RSDP at {:#x}: signature and checksum valid (rev {}, {} bytes)",
+                info.rsdp, revision, length
+            ),
+            None => kprintln!(
+                "[boot] WARNING: ACPI RSDP at {:#x} failed signature/checksum validation; ACPI disabled",
+                info.rsdp
+            ),
+        }
     } else {
         kprintln!("[boot] ACPI RSDP: not provided by firmware");
     }
     kprintln!("[boot] loader stack top: {:#x}, tsc at entry: {}", info.stack_top, info.tsc_at_entry);
 
-    let regions: &[MemoryRegion] = if info.memory_map.regions != 0 {
-        // SAFETY: loader promises the region array stays valid; count/size are
-        // produced together by the loader.
-        unsafe { info.memory_map.as_slice() }
-    } else {
-        &[]
-    };
-    if regions.is_empty() {
-        fatal("empty memory map");
-    }
+    let regions = parse_memory_map(&info.memory_map);
 
     let mut usable_bytes = 0u64;
     let mut largest_usable = 0u64;
     for region in regions {
         if region.kind == RegionKind::Usable as u32 {
-            usable_bytes += region.len;
+            usable_bytes = usable_bytes.saturating_add(region.len);
             largest_usable = largest_usable.max(region.len);
         }
-        if region.len == 0 {
-            fatal("zero-length memory region");
-        }
     }
+    check_usable_overlap(regions);
     kprintln!(
         "[boot] memory map: {} regions, {} MiB usable, largest block {} MiB",
         regions.len(),
@@ -112,6 +129,12 @@ pub unsafe fn validate(raw: *const BootInfo) -> Handoff {
 
     let framebuffer = info.framebuffer;
     if framebuffer.is_valid() {
+        // `is_valid` already bounds the span; assert the reasoning here so a
+        // future descriptor change cannot silently reach the painter.
+        let span = framebuffer.byte_span().unwrap_or(0);
+        if span == 0 {
+            fatal("framebuffer descriptor has no usable span");
+        }
         kprintln!(
             "[boot] framebuffer: {:#x} {}x{} stride {} {} bpp, format {}",
             framebuffer.address,
@@ -139,6 +162,134 @@ pub unsafe fn validate(raw: *const BootInfo) -> Handoff {
         bootinfo_addr: raw as u64,
         bootinfo_size: info.size as u64,
     }
+}
+
+/// Borrow the loader's region array after bounding every field that comes from
+/// untrusted boot state.
+fn parse_memory_map(map: &MemoryMapInfo) -> &'static [MemoryRegion] {
+    if map.regions == 0 || map.count == 0 {
+        fatal("empty memory map");
+    }
+    if map.count > MAX_REGIONS {
+        kprintln!(
+            "[boot] FATAL: memory map claims {} regions (limit {})",
+            map.count,
+            MAX_REGIONS
+        );
+        fatal("absurd region count in boot handoff");
+    }
+    // SAFETY: the loader promises the array at `regions` stays mapped; the count
+    // and pointer were just bounded and alignment-checked.
+    let Some(regions) = (unsafe { map.checked_slice() }) else {
+        fatal("memory map pointer/count pair is not usable");
+    };
+    for region in regions {
+        if region.len == 0 {
+            fatal("zero-length memory region");
+        }
+        if region.checked_end().is_none() {
+            fatal("memory region end address wraps the address space");
+        }
+        if !region.is_page_aligned() {
+            kprintln!(
+                "[boot] FATAL: region {:#x}+{:#x} is not 4 KiB aligned",
+                region.phys,
+                region.len
+            );
+            fatal("unaligned memory region");
+        }
+    }
+    regions
+}
+
+/// Two usable regions that overlap would be handed to the frame allocator twice,
+/// i.e. the same physical frame could be owned by two different allocations.
+fn check_usable_overlap(regions: &[MemoryRegion]) {
+    let usable = RegionKind::Usable as u32;
+    let mut overlaps = 0u32;
+    for (i, a) in regions.iter().enumerate() {
+        if a.kind != usable {
+            continue;
+        }
+        for b in &regions[i + 1..] {
+            if b.kind != usable {
+                continue;
+            }
+            let disjoint = a.end() <= b.phys || b.end() <= a.phys;
+            if !disjoint {
+                kprintln!(
+                    "[boot] FATAL: usable regions overlap: {:#x}+{:#x} and {:#x}+{:#x}",
+                    a.phys,
+                    a.len,
+                    b.phys,
+                    b.len
+                );
+                overlaps += 1;
+            }
+        }
+    }
+    if overlaps != 0 {
+        fatal("overlapping usable memory regions");
+    }
+}
+
+/// Confirm that the advertised direct-map offset actually resolves: read the
+/// handoff block through `hhdm_offset + phys` and compare it with the identity
+/// view the loader handed us.
+fn verify_direct_map(raw: *const BootInfo, hhdm: u64) -> bool {
+    let phys = raw as u64;
+    let virt = hhdm.wrapping_add(phys);
+    if virt == phys || virt < 0xFFFF_8000_0000_0000 {
+        return false;
+    }
+    let mut mismatches = 0u32;
+    for offset in (0..core::mem::size_of::<BootInfo>()).step_by(8) {
+        // SAFETY: `raw` is mapped (identity) and `virt` is the same block through
+        // the direct map; both were established by the loader.
+        let (a, b) = unsafe {
+            (
+                core::ptr::read_volatile((raw as *const u8).add(offset)),
+                core::ptr::read_volatile((virt as *const u8).add(offset)),
+            )
+        };
+        if a != b {
+            mismatches += 1;
+        }
+    }
+    mismatches == 0
+}
+
+/// Validate the ACPI RSDP the loader reported, through the direct map.
+///
+/// A pointer alone proves nothing: the kernel checks the signature and the
+/// ACPI-defined checksum before any table is dereferenced later in boot.
+fn validate_rsdp(rsdp: u64, hhdm: u64) -> Option<(u8, u32)> {
+    const SIGNATURE: &[u8; 8] = b"RSD PTR ";
+    // The loader identity-maps the first 8 GiB; anything outside is untrusted.
+    if rsdp == 0 || rsdp >= 8 * 1024 * 1024 * 1024 {
+        return None;
+    }
+    // `hhdm` is the offset itself (equal to HHDM_BASE for our loader); adding the
+    // base again would produce a non-canonical address and #GP.
+    let virt = hhdm.wrapping_add(rsdp);
+    let mut bytes = [0u8; 36];
+    for (i, slot) in bytes.iter_mut().enumerate() {
+        // SAFETY: direct-mapped physical memory below the loader's map window.
+        *slot = unsafe { core::ptr::read_volatile((virt + i as u64) as *const u8) };
+    }
+    if &bytes[0..8] != SIGNATURE {
+        return None;
+    }
+    let mut sum = 0u8;
+    for byte in &bytes[..20] {
+        sum = sum.wrapping_add(*byte);
+    }
+    if sum != 0 {
+        return None;
+    }
+    let revision = bytes[15];
+    let length = u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    Some((revision, length))
 }
 
 fn region_kind_name(kind: u32) -> &'static str {
