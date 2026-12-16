@@ -6,13 +6,14 @@ backed by a command that was actually run in this repository; nothing is inferre
 from "it looks right".
 
 **Bottom line.** The audit found one *critical* latent memory-corruption bug that
-made boot success depend on code layout, plus four defects where the boot ABI
-promised something the implementation did not deliver, plus six hardening gaps in
-untrusted-input parsing. All are fixed and re-verified. `scripts/test.sh` went
-from 7 to 8 checks (33 host unit tests), and the project's honest self-score moves
-from **6.8/10 to 8.4/10**. The remaining 1.4 points to 9.8 are *milestones*
-(preemption, SMP, a kernel-owned address space, drivers, real-hardware validation),
-not polish — see §6.
+made boot success depend on code layout, four defects where the boot ABI promised
+something the implementation did not deliver, and nine hardening gaps in
+untrusted-input handling and resource ownership. All are fixed and re-verified.
+`scripts/test.sh` went from 7 to 9 checks (33 host unit tests). Using the explicit
+weighted formula in §6, the self-score moves **6.6/10 → 7.7/10** — deliberately
+not higher: the scheduler still cannot preempt, the kernel does not own its page
+tables, there are no drivers, and nothing has run on the target laptop. The
+remaining 2.1 points to 9.8 are *milestones*, not polish.
 
 ---
 
@@ -187,39 +188,63 @@ observable rather than mysterious.
 ## 6. Scorecard
 
 Scores are against *what a good small kernel project should look like*, not
-against Linux. Each score names its ceiling.
+against Linux. Each score names its ceiling. "Before" is the state at `386f839`
+as this audit found it.
 
-| Area | Score | Why | What caps it |
-|---|---|---|---|
-| Boot chain & handoff ABI | **8.7** | validated end to end, versioned ABI, loader/kernel contract now enforced in code, direct map real | fixed 8 GiB maps, no kernel-owned CR3, no Secure Boot |
-| Memory management | **8.0** | two-bitmap allocator, 23 host tests, self-test at boot, interrupt-safe heap | no guard pages, no SMP, no reclaim, fixed 4 GiB tracking |
-| Interrupts & exceptions | **7.5** | GDT/TSS/IST, IDT for 0–31, APIC timer at 100 Hz, `int3` round-trip, fault-safe diagnostics | cooperative only, no IOAPIC/MADT, no SMP, no preemption |
-| Scheduling | **7.0** | context switch, 3 workers, 606 switches, self-test under interrupt load, finished stacks now reclaimed and the free-frame count proven to return to its pre-spawn value | no preemption → a spinning task still stalls the box |
-| Diagnostics & observability | **9.0** | serial-first loader, fault mode, raw allocation-free path, RSDP/handoff/allocator evidence in every boot | no on-screen panic, no ring buffer, no timestamps |
-| Testing & verification | **8.7** | 9-check suite, 33 host tests, RAM sweep, headless path, watchpoint tooling, A/B proof discipline | no CI, no coverage, no fuzzing, single firmware |
-| Real-hardware readiness | **4.0** | QEMU-only, one firmware family, one fan-out | no Dell 5501 exists in this environment — see `KNOWN_ISSUES.md` #1 |
-| Code quality & documentation | **9.0** | `unsafe` confined and justified, ADRs, no warnings, docs that match behaviour | audit trail now exists, but no review process |
-| Security posture | **5.5** | NX enabled, ring-3 not used, no user pointers | no SMEP/SMAP/UMIP, no W^X, no KASLR, no stack guards, unsigned image |
-| Build/release engineering | **7.5** | reproducible scripts, manifest, boot-image staging | no FAT image writer, no CI, no versioned artifacts |
+**Overall = weighted mean over the ten areas, with boot chain, memory, interrupts
+and testing weighted ×2 (they are what "does it boot and stay up" depends on).
+That is `Σ(score × weight) / Σ(weight)`:**
 
-**Overall: 6.8 → 8.4** (rounded from the weighted mean where boot chain, memory,
-interrupts and testing carry double weight; hardware readiness and security are
-gated by things this environment cannot provide).
+| | Before | After |
+|---|---|---|
+| Weighted sum (weights 2,2,2,1,1,2,1,1,1,1) | 93.0 / 14 | 107.8 / 14 |
+| **Overall** | **6.64 → 6.6** | **7.70 → 7.7** |
 
-**What 9.8 would actually require** (and why it is not polish):
+| Area | Before | After | Why | What caps it |
+|---|---|---|---|---|
+| Boot chain & handoff ABI | 7.0 | **8.7** | validated end to end, versioned ABI, loader/kernel contract now enforced in code, direct map real | fixed 8 GiB maps, no kernel-owned CR3, no Secure Boot |
+| Memory management | 7.0 | **8.0** | two-bitmap allocator, 23 host tests, self-test at boot, interrupt-safe heap | no guard pages, no SMP, no reclaim, fixed 4 GiB tracking |
+| Interrupts & exceptions | 6.5 | **7.5** | GDT/TSS/IST, IDT for 0–31, APIC timer at 100 Hz, `int3` round-trip, fault-safe diagnostics | cooperative only, no IOAPIC/MADT, no SMP, no preemption |
+| Scheduling | 6.0 | **7.0** | context switch, 3 workers, 606 switches, self-test under interrupt load, finished stacks now reclaimed and the free-frame count proven to return to its pre-spawn value | no preemption → a spinning task still stalls the box |
+| Diagnostics & observability | 7.0 | **9.0** | serial-first loader, fault mode, raw allocation-free path, RSDP/handoff/allocator evidence in every boot | no on-screen panic, no ring buffer, no timestamps |
+| Testing & verification | 7.0 | **8.7** | 9-check suite, 33 host tests, RAM sweep, headless path, watchpoint tooling, A/B proof discipline | no CI, no coverage, no fuzzing, single firmware |
+| Real-hardware readiness | 4.0 | **4.0** | QEMU-only, one firmware family, one fan-out | no Dell 5501 exists in this environment — see `KNOWN_ISSUES.md` #1 |
+| Code quality & documentation | 8.5 | **9.0** | `unsafe` confined and justified, ADRs, no warnings, docs that match behaviour | audit trail now exists, but no review process |
+| Security posture | 5.5 | **5.5** | NX enabled, ring-3 not used, no user pointers | no SMEP/SMAP/UMIP, no W^X, no KASLR, no stack guards, unsigned image |
+| Build/release engineering | 7.0 | **7.5** | reproducible scripts, manifest, boot-image staging | no FAT image writer, no CI, no versioned artifacts |
 
-1. **Preemptive scheduling** (0.5) — rewrite the return frame on the IRQ path,
-   per-task kernel stacks, sleeping tasks. ~week.
-2. **SMP** (0.4) — MADT parsing, AP bring-up, per-CPU state, lock audit. ~2 weeks.
-3. **Kernel-owned address space** (0.3) — kernel builds CR3, full direct map of
-   all RAM, W^X, guard pages. ~2 weeks.
-4. **Drivers + FAT32 image writer** (0.3) — storage, input, on-screen console,
-   USB media. ~months.
-5. **Security hardening** (0.2) — SMEP/SMAP, stack canaries, KASLR, signed image.
-6. **Real hardware validation** (0.1) — cannot be done here at all.
+**Overall: 93.0/14 = 6.64 → 107.8/14 = 7.70**, i.e. **6.6 → 7.7**. The score is
+not rounded up: hardware readiness (4.0) and security (5.5) are gated by things
+this environment cannot provide, and both are counted in the total.
+
+**What 9.8 would actually require.** 9.8 means *every* area at ≥ 9.5 — there is
+no formula that gets there by weighting. Concretely, and in the order the work
+has to happen:
+
+1. **Preemptive scheduling** — a preemption point on the IRQ path that rewrites
+   the return frame, per-task kernel stacks, sleeping tasks, priority. Weeks, not
+   hours: the return path is the highest-risk code in a kernel.
+2. **SMP + MADT/IOAPIC** — parse ACPI, bring up the APs, per-CPU state, and audit
+   every lock that currently assumes a single CPU (the heap and frame allocator
+   locks are the first two).
+3. **Kernel-owned address space** — the kernel builds CR3, maps all RAM into the
+   direct map (today the loader caps both maps at 8 GiB), W^X, guard pages around
+   stacks (the CPUID incident shows how much a stack overrun would cost).
+4. **Drivers + media** — storage (NVMe/SATA), input (i8042 then xHCI HID), an
+   on-screen console, and a FAT32 image writer so the boot medium is not QEMU's
+   `fat:` directory.
+5. **Security hardening** — SMEP/SMAP/UMIP, stack canaries, KASLR, and a signed
+   loader for Secure Boot.
+6. **Real hardware** — the Dell Latitude 5501 validation that this environment
+   cannot provide (`KNOWN_ISSUES` #1). Without it, hardware readiness cannot move
+   off 4.0, which alone puts 9.8 out of reach.
 
 A 9.8 claim on today's tree would be dishonest: the scheduler cannot preempt, the
-kernel does not own its page tables, and nothing has run on the target laptop.
+kernel does not own its page tables, there are no drivers, and nothing has run on
+the target laptop. What *is* true is that the tree no longer contains a known
+memory-corruption bug, the boot contract is enforced in code on both sides, the
+diagnostics survive the failures they report, and every claim above is backed by a
+command that was run.
 
 ## 7. Reproducing this audit
 

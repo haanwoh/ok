@@ -47,8 +47,8 @@ a `CPUID` wrapper that silently destroyed `RBX` and made boot success depend on
 compiler register allocation — plus four cases where the boot ABI promised more
 than the code delivered, plus six unbounded untrusted-input paths. All fixed and
 re-verified; `scripts/test.sh` went from 7 to 9 checks (33 host tests). Current
-honest self-score **8.4/10** (was 6.8); the per-area scorecard, the evidence for
-every finding and the concrete 8.4 → 9.8 gap are in
+honest self-score **7.7/10** (was 6.6); the per-area scorecard, the evidence for
+every finding and the concrete 7.7 → 9.8 gap are in
 [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).
 
 Verification is honest: everything above is checked by `scripts/test.sh`, which

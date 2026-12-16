@@ -15,8 +15,8 @@ returning from the handler.
 The 2026-12-16 audit found and fixed one critical latent bug — a `CPUID` wrapper
 that silently destroyed `RBX`, which made boot success depend on compiler register
 allocation — plus four cases where the boot ABI promised something the
-implementation did not deliver (see below). Current honest self-score: **8.4/10**,
-up from 6.8; the per-area table and the gap to 9.8 are in the audit report.
+implementation did not deliver (see below). Current honest self-score: **7.7/10**,
+up from 6.6; the per-area table and the gap to 9.8 are in the audit report.
 
 Audit highlights (all re-verified in this tree):
 
