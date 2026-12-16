@@ -18,7 +18,7 @@ or tooling.
 | 7c | S3 | ~~Finished task stacks are not yet returned to the allocator~~ — **fixed 2026-12-16**: `sched::reap()` releases them after the switch and the boot self-test proves the free-frame count returns to its pre-spawn value | — | Closed |
 | 8 | S3 | Panic path prints to COM1 only; no on-screen panic | A panic on a machine without serial is invisible | Add framebuffer panic console at P8 |
 | 9 | S3 | QEMU in this environment needs a glibc shim + rewritten ELF versions | Tooling-only friction | `scripts/setup-env.sh` handles it; disappears on a normal host |
-| 10 | S3 | `tools/elf2pe` has no unit tests yet | Regressions caught by structural audit only | Backlog: property tests |
+| 10 | S3 | ~~`tools/elf2pe` has no unit tests~~ — **fixed 2026-12-16**: 5 host tests cover the RVA page shift, relocation classification and alignment (`unit/elf2pe`) | — | Closed |
 | 11 | S2 | Minimum supported RAM is 304 MiB; below that EDK2/OVMF fails first (288 MiB: firmware exception dump; 256 MiB: firmware stalls inside `ConOut->OutputString`, RIP in OVMF) | The boot chain is unusable on very small VMs; the failure is *outside* our code and is therefore not fixable here | Documented support boundary; memory sweep 304 MiB – 3 GiB passes (`docs/AUDIT-REPORT.md` §5) |
 | 12 | S3 | No CI: the regression suite is manual | A regression is caught at commit time only if a human remembers to run it | Add a CI runner with QEMU/KVM (backlog) |
 

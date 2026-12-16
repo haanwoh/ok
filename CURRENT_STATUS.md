@@ -10,7 +10,7 @@ boot mark, with a clean `AUM-BOOT-OK` and no exceptions on the happy path. The
 kernel also proves its exception path works by deliberately executing `int3` and
 returning from the handler.
 
-`scripts/test.sh` result: **8 passed, 0 failed** (28 host unit tests).
+`scripts/test.sh` result: **9 passed, 0 failed** (33 host unit tests).
 
 The 2026-12-16 audit found and fixed one critical latent bug — a `CPUID` wrapper
 that silently destroyed `RBX`, which made boot success depend on compiler register

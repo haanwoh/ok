@@ -154,7 +154,7 @@ task's stack is not yet returned to the allocator), priority, CPU affinity, SMP.
 `AUM_GPU` varied to cover the RAM and framebuffer axes. Full narrative:
 `docs/AUDIT-REPORT.md`.
 
-**Suite.** `scripts/test.sh` → **8 passed, 0 failed** (was 7/7 before the audit;
+**Suite.** `scripts/test.sh` → **9 passed, 0 failed** (was 7/7 before the audit;
 `unit/boot-contract` was added).
 
 | Test | Result | What it proves |

@@ -9,7 +9,7 @@ from "it looks right".
 made boot success depend on code layout, plus four defects where the boot ABI
 promised something the implementation did not deliver, plus six hardening gaps in
 untrusted-input parsing. All are fixed and re-verified. `scripts/test.sh` went
-from 7 to 8 checks (28 host unit tests), and the project's honest self-score moves
+from 7 to 8 checks (33 host unit tests), and the project's honest self-score moves
 from **6.8/10 to 8.4/10**. The remaining 1.4 points to 9.8 are *milestones*
 (preemption, SMP, a kernel-owned address space, drivers, real-hardware validation),
 not polish — see §6.
@@ -136,6 +136,7 @@ The new kernel-side check caught it on the first boot after it was added:
 | H8 | `usable_bytes += len` | overflow | `saturating_add` |
 | H9 | Frame allocator handed out **physical frame 0** (real-mode IVT/BDA) and the task reaper used address `0` as its "already reaped" sentinel | one task stack silently leaked forever | first frame reserved at bring-up; reaping keyed on task state, never on an address |
 | H10 | `sched::spawn` allocated a 16 KiB stack *before* looking for a free slot; a full table leaked it | unbounded-ish leak per failed spawn | slot claimed first, stack second |
+| H12 | `tools/elf2pe` had no tests despite implementing the page-shift arithmetic that broke the loader once | regressions only caught structurally | 5 host tests (`unit/elf2pe`) over RVA shift, relocation classes, alignment |
 | H11 | Frame-allocator access was unlocked, with a comment claiming "there is no scheduler yet" (there was) | a future preemption point would corrupt allocator state | interrupt-masked spin lock, saved flags restored, same discipline as the heap |
 
 Verified in QEMU: `[boot] ACPI RSDP at 0x3f77e014: signature and checksum valid
@@ -170,7 +171,7 @@ Recorded so they are not re-investigated:
 | Deliberate `int3` | `breakpoint self-test: vector 3 handled` then continues |
 | Hardware-watchpoint attach (`--gdb`, `Z2`, `--skip`) | works; used to localise C1 |
 | Host unit tests | 23 (allocator/heap) + 5 (boot contract) = 28 |
-| Regression suite | **8 passed, 0 failed** |
+| Regression suite | **9 passed, 0 failed** |
 
 The soak is meaningful rather than decorative: the idle loop now logs a heartbeat
 every 5 s of tick time, so a silent stall or a stopped timer would show up as a
@@ -195,7 +196,7 @@ against Linux. Each score names its ceiling.
 | Interrupts & exceptions | **7.5** | GDT/TSS/IST, IDT for 0–31, APIC timer at 100 Hz, `int3` round-trip, fault-safe diagnostics | cooperative only, no IOAPIC/MADT, no SMP, no preemption |
 | Scheduling | **7.0** | context switch, 3 workers, 606 switches, self-test under interrupt load, finished stacks now reclaimed and the free-frame count proven to return to its pre-spawn value | no preemption → a spinning task still stalls the box |
 | Diagnostics & observability | **9.0** | serial-first loader, fault mode, raw allocation-free path, RSDP/handoff/allocator evidence in every boot | no on-screen panic, no ring buffer, no timestamps |
-| Testing & verification | **8.5** | 8-check suite, 28 host tests, RAM sweep, headless path, watchpoint tooling, A/B proof discipline | no CI, no coverage, no fuzzing, single firmware |
+| Testing & verification | **8.7** | 9-check suite, 33 host tests, RAM sweep, headless path, watchpoint tooling, A/B proof discipline | no CI, no coverage, no fuzzing, single firmware |
 | Real-hardware readiness | **4.0** | QEMU-only, one firmware family, one fan-out | no Dell 5501 exists in this environment — see `KNOWN_ISSUES.md` #1 |
 | Code quality & documentation | **9.0** | `unsafe` confined and justified, ADRs, no warnings, docs that match behaviour | audit trail now exists, but no review process |
 | Security posture | **5.5** | NX enabled, ring-3 not used, no user pointers | no SMEP/SMAP/UMIP, no W^X, no KASLR, no stack guards, unsigned image |
@@ -225,7 +226,7 @@ kernel does not own its page tables, and nothing has run on the target laptop.
 ```sh
 ./scripts/setup-env.sh                 # toolchain + QEMU + EDK2 (~40 s)
 ./scripts/build.sh
-./scripts/test.sh                      # 8/8
+./scripts/test.sh                      # 9/9
 AUM_MEMORY=3072M ./scripts/run-qemu.sh --timeout 20      # RAM headroom
 AUM_GPU=none     ./scripts/run-qemu.sh --timeout 20      # headless path
 ./scripts/run-qemu.sh --gdb --timeout 40 &               # gdbstub

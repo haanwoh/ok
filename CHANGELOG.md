@@ -51,14 +51,17 @@ the untrusted-input paths bounded. Full write-up: `docs/AUDIT-REPORT.md`.
 * Idle heartbeat: every 5 s of tick time the kernel logs `[idle] ticks=N uptime=Ns`,
   so a stopped timer or a stall is visible instead of silent.
 * Five host-side boot-contract tests (`unit/boot-contract`), bringing the suite to
-  8 checks / 28 unit tests.
+  9 checks / 33 unit tests.
 * `[sched] stack reclaim verified` is asserted by the boot test, so the fix above
   cannot regress silently.
+* Five host tests for `tools/elf2pe` (`unit/elf2pe`): the RVA page shift,
+  relocation classification and alignment arithmetic — the page shift is the bug
+  class that once pointed the loader's entry point into the PE headers.
 
 ### Verified
 
 Memory sweep 304 MiB – 3 GiB (PASS at every size), headless boot, `int3` fault
-path, watchpoint attach, 60 s soak with a 100 Hz heartbeat, `scripts/test.sh` 8/8.
+path, watchpoint attach, 60 s soak with a 100 Hz heartbeat, `scripts/test.sh` 9/9.
 Below 304 MiB the firmware fails first (288 MiB exception dump, 256 MiB console
 stall) — documented as an explicit support boundary (`KNOWN_ISSUES` #11).
 

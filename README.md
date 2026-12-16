@@ -46,7 +46,7 @@ _Rendered by the kernel itself on the firmware framebuffer at 1280×800
 a `CPUID` wrapper that silently destroyed `RBX` and made boot success depend on
 compiler register allocation — plus four cases where the boot ABI promised more
 than the code delivered, plus six unbounded untrusted-input paths. All fixed and
-re-verified; `scripts/test.sh` went from 7 to 8 checks (28 host tests). Current
+re-verified; `scripts/test.sh` went from 7 to 9 checks (33 host tests). Current
 honest self-score **8.4/10** (was 6.8); the per-area scorecard, the evidence for
 every finding and the concrete 8.4 → 9.8 gap are in
 [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).

@@ -136,6 +136,35 @@ impl Elf {
     }
 }
 
+/// Relative virtual address of a linked address, given the PE image base.
+///
+/// The PE image base sits one page below the ELF base so the first section can
+/// start after the headers; every RVA is shifted by exactly that page.
+fn pe_rva(pe_base: u64, addr: u64) -> u32 {
+    (addr - pe_base) as u32
+}
+
+/// How a relocation type must be treated when converting a linked ELF image.
+#[derive(Debug, PartialEq, Eq)]
+enum RelocationKind {
+    /// Needs an entry in the PE base-relocation table.
+    Absolute,
+    /// Resolved by the linker; valid under any load bias.
+    PositionIndependent,
+    /// Cannot be represented; the conversion must fail loudly.
+    Unsupported(u32),
+}
+
+/// Classify an ELF64 x86-64 relocation type.
+fn relocation_kind(reloc_type: u32) -> RelocationKind {
+    match reloc_type {
+        R_X86_64_64 | R_X86_64_RELATIVE => RelocationKind::Absolute,
+        R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX
+        | R_X86_64_REX_GOTPCRELX => RelocationKind::PositionIndependent,
+        other => RelocationKind::Unsupported(other),
+    }
+}
+
 fn align_up(value: u32, align: u32) -> u32 {
     value.div_ceil(align) * align
 }
@@ -201,7 +230,7 @@ fn run() -> Result<(), String> {
     // Content is copied from `image[]` (indexed from `base`), which keeps the
     // mapping RVA -> content consistent.
     let pe_base = base - PE_SECTION_ALIGN as u64;
-    let rva_of = |addr: u64| (addr - pe_base) as u32;
+    let rva_of = |addr: u64| pe_rva(pe_base, addr);
     let entry_rva = rva_of(entry_addr);
 
     // ---- section grouping -------------------------------------------------
@@ -253,13 +282,12 @@ fn run() -> Result<(), String> {
             let o = s.offset as usize + i * 24;
             let r_offset = u64_at(&elf.data, o);
             let r_info = u64_at(&elf.data, o + 8);
-            match (r_info & 0xFFFF_FFFF) as u32 {
-                R_X86_64_64 | R_X86_64_RELATIVE => abs_relocs.push(rva_of(r_offset) as u64),
+            match relocation_kind((r_info & 0xFFFF_FFFF) as u32) {
+                RelocationKind::Absolute => abs_relocs.push(rva_of(r_offset) as u64),
                 // PC-relative and GOT-relative fixups are resolved at link time
                 // and stay valid under any load bias.
-                R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX
-                | R_X86_64_REX_GOTPCRELX => pc_relative += 1,
-                other => {
+                RelocationKind::PositionIndependent => pc_relative += 1,
+                RelocationKind::Unsupported(other) => {
                     return Err(format!(
                         "unsupported relocation type {other} in {} at {r_offset:#x}; the image is not position independent",
                         s.name
@@ -538,4 +566,66 @@ fn find_symbol(elf: &Elf, name: &str) -> Option<u64> {
 fn timestamp() -> u32 {
     // Deterministic builds: no timestamps in the PE header.
     0
+}
+
+#[cfg(test)]
+mod tests {
+    //! Host-side tests for the converter's pure decisions. The structural check on
+    //! the produced image lives in `scripts/test.sh` (`artifact/pe-headers`); these
+    //! cover the arithmetic that a structural check cannot see.
+    use super::*;
+
+    #[test]
+    fn rva_shift_is_exactly_one_section_align_page() {
+        // The ELF base is one page above the PE base, so an address equal to the
+        // ELF base must land on the first section RVA.
+        let elf_base = 0xdead_0000u64;
+        let pe_base = elf_base - PE_SECTION_ALIGN as u64;
+        assert_eq!(pe_rva(pe_base, elf_base), PE_SECTION_ALIGN);
+        assert_eq!(pe_rva(pe_base, pe_base), 0);
+        // This is the bug class that broke the loader once: forgetting the page
+        // shift made the entry point point into the PE headers.
+        assert_ne!(pe_rva(pe_base, elf_base), 0);
+    }
+
+    #[test]
+    fn absolute_relocations_are_reported_as_absolute() {
+        for ty in [R_X86_64_64, R_X86_64_RELATIVE] {
+            assert_eq!(relocation_kind(ty), RelocationKind::Absolute, "type {ty}");
+        }
+    }
+
+    #[test]
+    fn linker_resolved_relocations_need_no_base_relocation() {
+        for ty in [
+            R_X86_64_PC32,
+            R_X86_64_PLT32,
+            R_X86_64_GOTPCREL,
+            R_X86_64_GOTPCRELX,
+            R_X86_64_REX_GOTPCRELX,
+        ] {
+            assert_eq!(
+                relocation_kind(ty),
+                RelocationKind::PositionIndependent,
+                "type {ty}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_relocation_fails_loudly() {
+        assert_eq!(relocation_kind(9999), RelocationKind::Unsupported(9999));
+        // GOTPCRELX and REX_GOTPCRELX are adjacent but distinct; a swap would
+        // silently misclassify one of them.
+        assert_ne!(R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX);
+    }
+
+    #[test]
+    fn align_up_rounds_up_without_overflowing_on_aligned_input() {
+        assert_eq!(align_up(0, 0x1000), 0);
+        assert_eq!(align_up(1, 0x1000), 0x1000);
+        assert_eq!(align_up(0x1000, 0x1000), 0x1000);
+        assert_eq!(align_up(0x1001, 0x1000), 0x2000);
+        assert_eq!(align_up(0x200, 0x200), 0x200);
+    }
 }

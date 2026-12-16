@@ -86,6 +86,12 @@ test_unit_bootinfo() {
 }
 run_test "unit/boot-contract" test_unit_bootinfo
 
+# 2d. host unit tests for the ELF -> PE converter's layout arithmetic
+test_unit_elf2pe() {
+  ( cd "$ROOT" && cargo test --quiet -p elf2pe 2>&1 | grep -q "test result: ok" )
+}
+run_test "unit/elf2pe" test_unit_elf2pe
+
 # 3. boot + 4. serial markers
 boot_and_check() {
   "$ROOT/scripts/run-qemu.sh" --timeout 25 --screenshot >/dev/null 2>&1 || return 1
